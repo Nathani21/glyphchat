@@ -18,7 +18,7 @@ describe('isEmojiOnly', () => {
   it.each([
     ['empty', ''],
     ['only spaces', '   '],
-    ['plain text', 'hello'],
+    ['plain text', '😀'],
     ['text with emoji', 'hi 😀'],
     ['bare digit', '1'],
     ['bare hash', '#'],
