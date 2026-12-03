@@ -4,10 +4,20 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="An emoji-only messenger." />
     <title>glyphchat</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <header class="app-header">
+        <h1>glyphchat</h1>
+        <p class="tagline">Say it in emoji.</p>
+      </header>
+      <main class="chat">
+        <ul id="messages" class="messages"></ul>
+        <p id="empty" class="empty">No messages yet 👋</p>
+      </main>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
