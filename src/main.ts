@@ -18,11 +18,13 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute:
 function showError(message: string): void {
   error.textContent = message
   error.hidden = false
+  input.setAttribute('aria-invalid', 'true')
 }
 
 function clearError(): void {
   error.textContent = ''
   error.hidden = true
+  input.removeAttribute('aria-invalid')
 }
 
 form.addEventListener('submit', (event) => {
