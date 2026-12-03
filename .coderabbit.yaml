@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+tone_instructions: "Explain the why behind each suggestion. The author is learning, so keep it clear and concrete."
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!**/package-lock.json"
+    - "!**/*.png"
+    - "!**/*.svg"
+    - "!dist/**"
+  path_instructions:
+    - path: "src/emoji.ts"
+      instructions: >-
+        Pure logic. Must not touch the DOM or import UI code. Every exported
+        function needs a doc comment and tests in src/emoji.test.ts.
+    - path: "src/**/*.ts"
+      instructions: >-
+        Message text comes from other users and is untrusted. It must be shown
+        with textContent, never innerHTML. Flag any innerHTML that includes
+        message content.
+    - path: "src/**/*.test.ts"
+      instructions: >-
+        Tests should cover edge cases: empty input, whitespace, multi-part emoji
+        (skin tones, flags, ZWJ sequences, keycaps) and plain text mixed with emoji.
+    - path: ".github/workflows/**"
+      instructions: >-
+        The job must stay named "test", because branch protection requires that check.
+
+chat:
+  auto_reply: true
