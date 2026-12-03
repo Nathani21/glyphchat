@@ -17,6 +17,19 @@
         <ul id="messages" class="messages"></ul>
         <p id="empty" class="empty">No messages yet 👋</p>
       </main>
+      <form id="composer" class="composer" novalidate>
+        <label for="input" class="visually-hidden">Message</label>
+        <input
+          id="input"
+          class="input"
+          type="text"
+          autocomplete="off"
+          placeholder="😀🎉🔥"
+          aria-describedby="error"
+        />
+        <button type="submit" class="send">Send</button>
+      </form>
+      <p id="error" class="error" role="alert" hidden></p>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
