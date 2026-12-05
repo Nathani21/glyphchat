@@ -28,6 +28,14 @@ reviews:
       instructions: >-
         Tests should cover edge cases: empty input, whitespace, multi-part emoji
         (skin tones, flags, ZWJ sequences, keycaps) and plain text mixed with emoji.
+    - path: "server/src/rooms.ts"
+      instructions: >-
+        Pure logic. Must not import ws or node:http. Every export needs a doc
+        comment and tests in server/src/rooms.test.ts.
+    - path: "server/src/index.ts"
+      instructions: >-
+        Treat every incoming message, header and URL as untrusted. The server
+        only relays: it must never log or store message text.
     - path: ".github/workflows/**"
       instructions: >-
         The job must stay named "test", because branch protection requires that check.
