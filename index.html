@@ -5,23 +5,31 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="An emoji-only messenger." />
+    <meta name="theme-color" content="#07070c" />
     <title>glyphchat</title>
   </head>
   <body>
     <div id="app">
       <header class="app-header">
-        <div>
-          <h1>glyphchat</h1>
-          <p class="tagline">Say it in emoji.</p>
+        <div class="brand">
+          <img src="/logo.svg" alt="" class="logo" width="40" height="40" />
+          <div>
+            <h1 class="wordmark">glyphchat</h1>
+            <p class="tagline">Say it in emoji</p>
+          </div>
         </div>
         <div class="room">
-          <p id="status" class="status" role="status">Connecting…</p>
+          <p id="status" class="status" role="status" data-state="connecting">Searching for signal…</p>
           <button id="share" class="share" type="button">Copy invite link</button>
         </div>
       </header>
       <main class="chat">
         <ul id="messages" class="messages"></ul>
-        <p id="empty" class="empty">No messages yet 👋</p>
+        <div id="empty" class="empty">
+          <img src="/logo.svg" alt="" class="empty-logo" width="88" height="88" />
+          <p class="empty-title">No signal yet</p>
+          <p class="empty-hint">Copy the invite link and send it to someone.</p>
+        </div>
       </main>
       <form id="composer" class="composer" novalidate>
         <label for="input" class="visually-hidden">Message</label>
