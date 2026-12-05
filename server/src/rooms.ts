@@ -8,6 +8,8 @@ export const MAX_PEOPLE_PER_ROOM = 10
 export const RATE_LIMIT = 5
 /** Length of the rate-limit window, in milliseconds. */
 export const RATE_WINDOW_MS = 1000
+/** A recipient with this many bytes still waiting to be sent isn't keeping up and is disconnected. */
+export const MAX_BUFFERED_BYTES = 1024 * 1024
 
 /** Everything the server can send to a browser. */
 export type ServerMessage =
@@ -20,6 +22,15 @@ export type ParseResult = { ok: true; text: string } | { ok: false; error: strin
 /** Room ids are 4 to 32 lowercase letters or digits, so they're safe in URLs and logs. */
 export function isValidRoomId(id: string): boolean {
   return /^[a-z0-9]{4,32}$/.test(id)
+}
+
+/** Reads the room id from a request URL such as `/?room=abcd`. Returns '' if the URL can't be parsed. */
+export function roomIdFromUrl(url: string | undefined): string {
+  try {
+    return new URL(url ?? '/', 'http://localhost').searchParams.get('room') ?? ''
+  } catch {
+    return ''
+  }
 }
 
 /** Checks one incoming WebSocket message. Everything from the network is untrusted. */

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
+  MAX_BUFFERED_BYTES,
   MAX_PAYLOAD_BYTES,
   RATE_LIMIT,
   RATE_WINDOW_MS,
@@ -9,6 +10,7 @@ import {
   createRateLimiter,
   isValidRoomId,
   parseClientMessage,
+  roomIdFromUrl,
   type ServerMessage,
 } from './rooms.ts'
 
@@ -27,7 +29,13 @@ const server = createServer((_request, response) => {
 const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD_BYTES })
 
 function send(socket: WebSocket, message: ServerMessage): void {
-  if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message))
+  if (socket.readyState !== socket.OPEN) return
+  if (socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+    // This recipient has stopped reading; drop it before its queue eats the server's memory.
+    socket.terminate()
+    return
+  }
+  socket.send(JSON.stringify(message))
 }
 
 function broadcastPresence(roomId: string): void {
@@ -36,13 +44,17 @@ function broadcastPresence(roomId: string): void {
 }
 
 wss.on('connection', (socket, request) => {
+  // Without this listener, one bad frame (for example an oversized message) would crash
+  // the whole server. ws closes the socket itself, and the 'close' handler cleans up.
+  socket.on('error', () => {})
+
   const origin = request.headers.origin ?? ''
   if (!ALLOWED_ORIGINS.has(origin)) {
     socket.close(1008, 'Origin not allowed')
     return
   }
 
-  const roomId = new URL(request.url ?? '/', 'http://localhost').searchParams.get('room') ?? ''
+  const roomId = roomIdFromUrl(request.url)
   if (!isValidRoomId(roomId)) {
     socket.close(1008, 'Invalid room')
     return

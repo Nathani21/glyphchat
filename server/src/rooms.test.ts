@@ -5,6 +5,7 @@ import {
   createRateLimiter,
   isValidRoomId,
   parseClientMessage,
+  roomIdFromUrl,
 } from './rooms.ts'
 
 describe('isValidRoomId', () => {
@@ -14,6 +15,17 @@ describe('isValidRoomId', () => {
 
   it.each(['', 'abc', 'ABCD', 'ab cd', '../room', 'a'.repeat(33)])('rejects "%s"', (id) => {
     expect(isValidRoomId(id)).toBe(false)
+  })
+})
+
+describe('roomIdFromUrl', () => {
+  it.each([
+    { label: 'a normal URL', url: '/?room=abcd', expected: 'abcd' },
+    { label: 'no room', url: '/', expected: '' },
+    { label: 'no URL', url: undefined, expected: '' },
+    { label: 'a URL that cannot be parsed', url: '//?room=abcd', expected: '' },
+  ])('handles $label', ({ url, expected }) => {
+    expect(roomIdFromUrl(url)).toBe(expected)
   })
 })
 
