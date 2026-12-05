@@ -1,9 +1,14 @@
+import '@fontsource/space-grotesk/400.css'
+import '@fontsource/space-grotesk/700.css'
+import '@fontsource/jetbrains-mono/400.css'
 import './style.css'
 import { prepareMessage, type Message } from './messages'
 import { parseServerMessage, reconnectDelay } from './protocol'
 import { generateRoomId, roomFromHash } from './room'
 
 const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || 'ws://localhost:8080'
+
+type ConnectionState = 'connecting' | 'online' | 'offline'
 
 function getElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id)
@@ -14,7 +19,7 @@ function getElement<T extends HTMLElement>(id: string): T {
 const form = getElement<HTMLFormElement>('composer')
 const input = getElement<HTMLInputElement>('input')
 const list = getElement<HTMLUListElement>('messages')
-const empty = getElement<HTMLParagraphElement>('empty')
+const empty = getElement<HTMLDivElement>('empty')
 const error = getElement<HTMLParagraphElement>('error')
 const status = getElement<HTMLParagraphElement>('status')
 const share = getElement<HTMLButtonElement>('share')
@@ -38,6 +43,11 @@ function currentRoom(): string {
 const roomId = currentRoom()
 // Opening a different invite link in this tab switches rooms.
 window.addEventListener('hashchange', () => location.reload())
+
+function setStatus(text: string, state: ConnectionState): void {
+  status.textContent = text
+  status.dataset.state = state
+}
 
 function showError(message: string): void {
   error.textContent = message
@@ -74,7 +84,7 @@ let socket: WebSocket | null = null
 let attempt = 0
 
 function connect(): void {
-  status.textContent = attempt === 0 ? 'Connecting…' : 'Reconnecting…'
+  setStatus(attempt === 0 ? 'Searching for signal…' : 'Reconnecting…', 'connecting')
   const ws = new WebSocket(`${RELAY_URL}/?room=${roomId}`)
   socket = ws
 
@@ -89,7 +99,7 @@ function connect(): void {
     if (message.type === 'message') {
       addMessage(message, false)
     } else if (message.type === 'presence') {
-      status.textContent = message.count === 1 ? 'Only you here' : `${message.count} people here`
+      setStatus(message.count === 1 ? 'Signal · only you' : `Signal · ${message.count} connected`, 'online')
     } else {
       showError(message.error)
     }
@@ -97,7 +107,7 @@ function connect(): void {
 
   ws.addEventListener('close', () => {
     socket = null
-    status.textContent = 'Offline, reconnecting…'
+    setStatus('Signal lost · retrying', 'offline')
     window.setTimeout(connect, reconnectDelay(attempt))
     attempt += 1
   })
