@@ -1,5 +1,9 @@
 import './style.css'
-import { prepareMessage } from './messages'
+import { prepareMessage, type Message } from './messages'
+import { parseServerMessage, reconnectDelay } from './protocol'
+import { generateRoomId, roomFromHash } from './room'
+
+const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || 'ws://localhost:8080'
 
 function getElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id)
@@ -12,8 +16,28 @@ const input = getElement<HTMLInputElement>('input')
 const list = getElement<HTMLUListElement>('messages')
 const empty = getElement<HTMLParagraphElement>('empty')
 const error = getElement<HTMLParagraphElement>('error')
+const status = getElement<HTMLParagraphElement>('status')
+const share = getElement<HTMLButtonElement>('share')
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** A random number from 0 up to 1 from the browser's secure generator, so room links can't be guessed. */
+function secureRandom(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
+}
+
+/** The room in the link, or a new one (written into the address bar so it can be shared). */
+function currentRoom(): string {
+  const existing = roomFromHash(location.hash)
+  if (existing) return existing
+  const created = generateRoomId(secureRandom)
+  history.replaceState(null, '', `#room=${created}`)
+  return created
+}
+
+const roomId = currentRoom()
+// Opening a different invite link in this tab switches rooms.
+window.addEventListener('hashchange', () => location.reload())
 
 function showError(message: string): void {
   error.textContent = message
@@ -27,6 +51,60 @@ function clearError(): void {
   input.removeAttribute('aria-invalid')
 }
 
+function addMessage(message: Message, mine: boolean): void {
+  const item = document.createElement('li')
+  item.className = mine ? 'message mine' : 'message theirs'
+
+  const text = document.createElement('span')
+  text.className = 'message-text'
+  text.textContent = message.text
+
+  const time = document.createElement('time')
+  time.className = 'message-time'
+  time.dateTime = message.sentAt.toISOString()
+  time.textContent = timeFormat.format(message.sentAt)
+
+  item.append(text, time)
+  list.append(item)
+  empty.hidden = true
+  item.scrollIntoView({ block: 'end' })
+}
+
+let socket: WebSocket | null = null
+let attempt = 0
+
+function connect(): void {
+  status.textContent = attempt === 0 ? 'Connecting…' : 'Reconnecting…'
+  const ws = new WebSocket(`${RELAY_URL}/?room=${roomId}`)
+  socket = ws
+
+  ws.addEventListener('open', () => {
+    attempt = 0
+  })
+
+  ws.addEventListener('message', (event) => {
+    if (typeof event.data !== 'string') return
+    const message = parseServerMessage(event.data)
+    if (!message) return
+    if (message.type === 'message') {
+      addMessage(message, false)
+    } else if (message.type === 'presence') {
+      status.textContent = message.count === 1 ? 'Only you here' : `${message.count} people here`
+    } else {
+      showError(message.error)
+    }
+  })
+
+  ws.addEventListener('close', () => {
+    socket = null
+    status.textContent = 'Offline, reconnecting…'
+    window.setTimeout(connect, reconnectDelay(attempt))
+    attempt += 1
+  })
+}
+
+connect()
+
 form.addEventListener('submit', (event) => {
   event.preventDefault()
   const result = prepareMessage(input.value, crypto.randomUUID(), new Date())
@@ -34,25 +112,26 @@ form.addEventListener('submit', (event) => {
     showError(result.error)
     return
   }
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    showError('Not connected yet. Try again in a moment.')
+    return
+  }
+  socket.send(JSON.stringify({ type: 'send', text: result.message.text }))
   clearError()
-
-  const item = document.createElement('li')
-  item.className = 'message'
-
-  const text = document.createElement('span')
-  text.className = 'message-text'
-  text.textContent = result.message.text
-
-  const time = document.createElement('time')
-  time.className = 'message-time'
-  time.dateTime = result.message.sentAt.toISOString()
-  time.textContent = timeFormat.format(result.message.sentAt)
-
-  item.append(text, time)
-  list.append(item)
-  empty.hidden = true
+  addMessage(result.message, true)
   input.value = ''
-  item.scrollIntoView({ block: 'end' })
 })
 
 input.addEventListener('input', clearError)
+
+share.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(location.href)
+    share.textContent = 'Link copied!'
+  } catch {
+    share.textContent = 'Copy the address bar instead'
+  }
+  window.setTimeout(() => {
+    share.textContent = 'Copy invite link'
+  }, 2000)
+})

@@ -10,8 +10,14 @@
   <body>
     <div id="app">
       <header class="app-header">
-        <h1>glyphchat</h1>
-        <p class="tagline">Say it in emoji.</p>
+        <div>
+          <h1>glyphchat</h1>
+          <p class="tagline">Say it in emoji.</p>
+        </div>
+        <div class="room">
+          <p id="status" class="status" role="status">Connecting…</p>
+          <button id="share" class="share" type="button">Copy invite link</button>
+        </div>
       </header>
       <main class="chat">
         <ul id="messages" class="messages"></ul>
