@@ -58,7 +58,10 @@ function saveTheme(theme: Theme): void {
 }
 
 const darkQuery = matchMedia('(prefers-color-scheme: dark)')
-let theme = resolveTheme(readSavedTheme(), darkQuery.matches)
+const savedTheme = readSavedTheme()
+let theme = resolveTheme(savedTheme, darkQuery.matches)
+// True once the visitor has picked a theme in this visit, even if saving it failed.
+let hasChosenTheme = parseTheme(savedTheme) !== null
 
 function applyTheme(next: Theme): void {
   theme = next
@@ -72,13 +75,14 @@ applyTheme(theme)
 
 themeButton.addEventListener('click', () => {
   const next = nextTheme(theme)
+  hasChosenTheme = true
   saveTheme(next)
   applyTheme(next)
 })
 
 // Until someone picks a theme, follow the system's light/dark setting live.
 darkQuery.addEventListener('change', (event) => {
-  if (parseTheme(readSavedTheme()) === null) applyTheme(resolveTheme(null, event.matches))
+  if (!hasChosenTheme) applyTheme(resolveTheme(null, event.matches))
 })
 
 /* Room */

@@ -8,15 +8,16 @@
     <meta name="theme-color" id="theme-color" content="#07070c" />
     <title>glyphchat</title>
     <script>
+      var saved = null
       try {
-        var saved = localStorage.getItem('glyphchat-theme')
-        var known = saved === 'ghost' || saved === 'sticker'
-        document.documentElement.dataset.theme = known
-          ? saved
-          : matchMedia('(prefers-color-scheme: dark)').matches ? 'ghost' : 'sticker'
+        saved = localStorage.getItem('glyphchat-theme')
       } catch (e) {
-        document.documentElement.dataset.theme = 'ghost'
+        // Storage blocked: fall through to the system setting.
       }
+      var known = saved === 'ghost' || saved === 'sticker'
+      document.documentElement.dataset.theme = known
+        ? saved
+        : matchMedia('(prefers-color-scheme: dark)').matches ? 'ghost' : 'sticker'
     </script>
   </head>
   <body>
