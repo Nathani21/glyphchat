@@ -1,10 +1,10 @@
+/* Theme tokens. Ghost signal is the default; other themes override these. */
 :root {
   color-scheme: dark;
-
-  /* Theme tokens: later themes override only these. */
   --bg: #07070c;
   --bg-glow: #14142e;
   --surface: #0e0e18;
+  --app-bg: transparent;
   --border: #1f1f33;
   --text: #a9a9c6;
   --text-h: #f4f4ff;
@@ -17,14 +17,63 @@
   --mine-border: rgba(34, 211, 238, 0.35);
   --theirs-bg: rgba(240, 171, 252, 0.07);
   --theirs-border: rgba(240, 171, 252, 0.3);
+  --line: 1px;
+  --pop: 0 0 16px rgba(34, 211, 238, 0.35);
+  --glow: 8px;
+  --label-case: uppercase;
+  --label-spacing: 0.1em;
   --font-display: 'Space Grotesk', system-ui, sans-serif;
   --font-body: 'Space Grotesk', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --font-label: 'JetBrains Mono', ui-monospace, Consolas, monospace;
   --font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  --logo-stroke: #22d3ee;
+  --logo-fill: none;
+  --logo-shadow: #f0abfc;
+  --logo-shadow-fill: none;
+  --logo-shadow-x: 4px;
+  --logo-shadow-y: 0px;
+  --logo-face: #22d3ee;
+  --logo-tilt: 0deg;
 
   font: 16px/1.5 var(--font-body);
   color: var(--text);
   background: var(--bg);
+}
+
+:root[data-theme='sticker'] {
+  color-scheme: light;
+  --bg: #fff4d6;
+  --bg-glow: #f5c95a;
+  --surface: #ffffff;
+  --app-bg: rgba(255, 255, 255, 0.75);
+  --border: #1e1b4b;
+  --text: #4c4577;
+  --text-h: #1e1b4b;
+  --accent: #7c3aed;
+  --accent-2: #f472b6;
+  --accent-ink: #ffffff;
+  --warn: #f59e0b;
+  --error: #be123c;
+  --mine-bg: #c4b5fd;
+  --mine-border: #1e1b4b;
+  --theirs-bg: #ffffff;
+  --theirs-border: #1e1b4b;
+  --line: 2px;
+  --pop: 3px 3px 0 #1e1b4b;
+  --glow: 0px;
+  --label-case: none;
+  --label-spacing: 0;
+  --font-display: 'Fredoka', system-ui, sans-serif;
+  --font-body: 'Fredoka', system-ui, sans-serif;
+  --font-label: 'Fredoka', system-ui, sans-serif;
+  --logo-stroke: #ffffff;
+  --logo-fill: #8b5cf6;
+  --logo-shadow: #1e1b4b;
+  --logo-shadow-fill: #1e1b4b;
+  --logo-shadow-x: 6px;
+  --logo-shadow-y: 6px;
+  --logo-face: #ffffff;
+  --logo-tilt: -8deg;
 }
 
 *,
@@ -60,7 +109,43 @@ body::after {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  border-inline: 1px solid var(--border);
+  background: var(--app-bg);
+  border-inline: var(--line) solid var(--border);
+}
+
+/* Logo (inline SVG, coloured by the theme) */
+
+.logo {
+  display: block;
+  overflow: visible;
+  rotate: var(--logo-tilt);
+}
+
+.logo path {
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.logo-shadow {
+  fill: var(--logo-shadow-fill);
+  stroke: var(--logo-shadow);
+  opacity: 0.85;
+  transform: translate(var(--logo-shadow-x), var(--logo-shadow-y));
+}
+
+.logo-bubble {
+  fill: var(--logo-fill);
+  stroke: var(--logo-stroke);
+}
+
+.logo-smile {
+  fill: none;
+  stroke: var(--logo-face);
+}
+
+.logo-eye {
+  fill: var(--logo-face);
 }
 
 /* Header */
@@ -72,17 +157,13 @@ body::after {
   justify-content: space-between;
   gap: 12px;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line) solid var(--border);
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.logo {
-  display: block;
 }
 
 .wordmark {
@@ -119,10 +200,10 @@ body::after {
 
 .tagline {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-label);
   font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: var(--label-spacing);
+  text-transform: var(--label-case);
   color: var(--accent);
 }
 
@@ -133,15 +214,22 @@ body::after {
   gap: 6px;
 }
 
+.room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .status {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-label);
   font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: var(--label-spacing);
+  text-transform: var(--label-case);
   color: var(--text-h);
 }
 
@@ -151,19 +239,19 @@ body::after {
   height: 8px;
   border-radius: 50%;
   background: var(--warn);
-  box-shadow: 0 0 8px var(--warn);
+  box-shadow: 0 0 var(--glow) var(--warn);
   animation: pulse 1.4s ease-in-out infinite;
 }
 
 .status[data-state='online']::before {
   background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
+  box-shadow: 0 0 var(--glow) var(--accent);
   animation: none;
 }
 
 .status[data-state='offline']::before {
   background: var(--error);
-  box-shadow: 0 0 8px var(--error);
+  box-shadow: 0 0 var(--glow) var(--error);
 }
 
 @keyframes pulse {
@@ -172,22 +260,22 @@ body::after {
   }
 }
 
-.share {
+.pill {
   padding: 6px 12px;
-  font-family: var(--font-mono);
+  font-family: var(--font-label);
   font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: var(--label-spacing);
+  text-transform: var(--label-case);
   color: var(--accent);
   background: transparent;
-  border: 1px solid var(--mine-border);
+  border: var(--line) solid var(--mine-border);
   border-radius: 999px;
   cursor: pointer;
 }
 
-.share:hover {
+.pill:hover {
   border-color: var(--accent);
-  box-shadow: 0 0 12px var(--mine-border);
+  box-shadow: var(--pop);
 }
 
 /* Messages */
@@ -216,7 +304,7 @@ body::after {
   align-items: baseline;
   gap: 10px;
   padding: 8px 14px;
-  border: 1px solid;
+  border: var(--line) solid;
   border-radius: 18px;
 }
 
@@ -242,7 +330,7 @@ body::after {
 }
 
 .message-time {
-  font-family: var(--font-mono);
+  font-family: var(--font-label);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -267,10 +355,10 @@ body::after {
 
 .empty-title {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-label);
   font-size: 14px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: var(--label-spacing);
+  text-transform: var(--label-case);
   color: var(--text-h);
 }
 
@@ -285,7 +373,7 @@ body::after {
   display: flex;
   gap: 8px;
   padding: 12px 20px;
-  border-top: 1px solid var(--border);
+  border-top: var(--line) solid var(--border);
   background: var(--surface);
 }
 
@@ -297,27 +385,27 @@ body::after {
   font-size: 20px;
   color: var(--text-h);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: var(--line) solid var(--border);
   border-radius: 999px;
 }
 
 .input:focus-visible {
   border-color: var(--accent);
-  box-shadow: 0 0 16px var(--mine-border);
+  box-shadow: var(--pop);
 }
 
 .send {
   padding: 0 20px;
-  font-family: var(--font-mono);
+  font-family: var(--font-label);
   font-size: 14px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: var(--label-spacing);
+  text-transform: var(--label-case);
   color: var(--accent-ink);
   background: var(--accent);
   border: none;
   border-radius: 999px;
   cursor: pointer;
-  box-shadow: 0 0 16px var(--mine-border);
+  box-shadow: var(--pop);
 }
 
 .send:hover {
@@ -326,7 +414,7 @@ body::after {
 
 .input:focus-visible,
 .send:focus-visible,
-.share:focus-visible {
+.pill:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -348,6 +436,53 @@ body::after {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Sticker sheet extras */
+
+[data-theme='sticker'] body {
+  background:
+    radial-gradient(var(--bg-glow) 1.5px, transparent 1.6px) 0 0 / 22px 22px,
+    var(--bg);
+}
+
+[data-theme='sticker'] body::after {
+  display: none;
+}
+
+[data-theme='sticker'] .wordmark {
+  font-weight: 600;
+  color: var(--accent);
+  text-shadow: 2px 2px 0 var(--text-h);
+  animation: none;
+}
+
+[data-theme='sticker'] .logo-shadow,
+[data-theme='sticker'] .empty-logo {
+  opacity: 1;
+}
+
+[data-theme='sticker'] .message {
+  box-shadow: var(--pop);
+}
+
+[data-theme='sticker'] .message.mine {
+  rotate: 1deg;
+}
+
+[data-theme='sticker'] .message.theirs {
+  rotate: -1deg;
+}
+
+[data-theme='sticker'] .send,
+[data-theme='sticker'] .pill {
+  border: 2px solid var(--text-h);
+}
+
+[data-theme='sticker'] .send:active,
+[data-theme='sticker'] .pill:active {
+  translate: 2px 2px;
+  box-shadow: 1px 1px 0 var(--text-h);
 }
 
 @media (prefers-reduced-motion: reduce) {

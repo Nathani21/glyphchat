@@ -1,10 +1,21 @@
 import '@fontsource/space-grotesk/400.css'
 import '@fontsource/space-grotesk/700.css'
 import '@fontsource/jetbrains-mono/400.css'
+import '@fontsource/fredoka/500.css'
+import '@fontsource/fredoka/600.css'
 import './style.css'
 import { prepareMessage, type Message } from './messages'
 import { parseServerMessage, reconnectDelay } from './protocol'
 import { generateRoomId, roomFromHash } from './room'
+import {
+  STORAGE_KEY,
+  THEME_COLORS,
+  THEME_LABELS,
+  nextTheme,
+  parseTheme,
+  resolveTheme,
+  type Theme,
+} from './theme'
 
 const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || 'ws://localhost:8080'
 
@@ -23,8 +34,54 @@ const empty = getElement<HTMLDivElement>('empty')
 const error = getElement<HTMLParagraphElement>('error')
 const status = getElement<HTMLParagraphElement>('status')
 const share = getElement<HTMLButtonElement>('share')
+const themeButton = getElement<HTMLButtonElement>('theme')
+const themeColor = getElement<HTMLMetaElement>('theme-color')
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/* Theme */
+
+function readSavedTheme(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function saveTheme(theme: Theme): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, theme)
+  } catch {
+    // Storage is blocked: the theme still changes, it just isn't remembered.
+  }
+}
+
+const darkQuery = matchMedia('(prefers-color-scheme: dark)')
+let theme = resolveTheme(readSavedTheme(), darkQuery.matches)
+
+function applyTheme(next: Theme): void {
+  theme = next
+  document.documentElement.dataset.theme = next
+  themeColor.content = THEME_COLORS[next]
+  themeButton.textContent = `◐ ${THEME_LABELS[next]}`
+  themeButton.setAttribute('aria-label', `Change theme (current: ${THEME_LABELS[next]})`)
+}
+
+applyTheme(theme)
+
+themeButton.addEventListener('click', () => {
+  const next = nextTheme(theme)
+  saveTheme(next)
+  applyTheme(next)
+})
+
+// Until someone picks a theme, follow the system's light/dark setting live.
+darkQuery.addEventListener('change', (event) => {
+  if (parseTheme(readSavedTheme()) === null) applyTheme(resolveTheme(null, event.matches))
+})
+
+/* Room */
 
 /** A random number from 0 up to 1 from the browser's secure generator, so room links can't be guessed. */
 function secureRandom(): number {
@@ -43,6 +100,8 @@ function currentRoom(): string {
 const roomId = currentRoom()
 // Opening a different invite link in this tab switches rooms.
 window.addEventListener('hashchange', () => location.reload())
+
+/* Chat */
 
 function setStatus(text: string, state: ConnectionState): void {
   status.textContent = text
