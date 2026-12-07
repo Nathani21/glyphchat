@@ -28,6 +28,10 @@ reviews:
       instructions: >-
         Tests should cover edge cases: empty input, whitespace, multi-part emoji
         (skin tones, flags, ZWJ sequences, keycaps) and plain text mixed with emoji.
+    - path: "src/theme.ts"
+      instructions: >-
+        Pure logic. Saved themes are untrusted input. The theme list and storage
+        key must match the inline script in index.html (tested in theme.test.ts).
     - path: "src/room.ts"
       instructions: >-
         Pure logic. Must not touch the DOM. Room ids must stay unguessable
