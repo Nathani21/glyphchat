@@ -476,6 +476,81 @@ body::after {
   white-space: nowrap;
 }
 
+/* Emoji picker */
+
+.picker {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 12px 20px;
+  border-top: var(--line) solid var(--border);
+  background: var(--surface);
+}
+
+.picker[hidden] {
+  display: none;
+}
+
+.picker-group + .picker-group {
+  margin-top: 10px;
+}
+
+.picker-heading {
+  margin: 0 0 6px;
+  font-family: var(--font-label);
+  font-size: 12px;
+  letter-spacing: var(--label-spacing);
+  text-transform: var(--label-case);
+  color: var(--text);
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 4px;
+}
+
+.picker-emoji {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-family: var(--font-emoji);
+  font-size: 24px;
+  line-height: 1;
+  background: transparent;
+  border: var(--line) solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.picker-emoji:hover {
+  background: var(--mine-bg);
+  border-color: var(--mine-border);
+}
+
+.picker-toggle {
+  flex: none;
+  width: 46px;
+  padding: 0;
+  font-family: var(--font-emoji);
+  font-size: 22px;
+  background: transparent;
+  border: var(--line) solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.picker-toggle[aria-expanded='true'] {
+  background: var(--mine-bg);
+  border-color: var(--accent);
+}
+
+.picker-emoji:focus-visible,
+.picker-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Sticker sheet extras */
 
 [data-theme='sticker'] body {
@@ -583,6 +658,15 @@ body::after {
 [data-theme='pager'] .empty-hint,
 [data-theme='pager'] .error {
   font-size: 18px;
+}
+
+[data-theme='pager'] .picker-emoji,
+[data-theme='pager'] .picker-toggle {
+  border-radius: 0;
+}
+
+[data-theme='pager'] .picker-heading {
+  font-size: 16px;
 }
 
 /* The status light blinks instead of fading. */

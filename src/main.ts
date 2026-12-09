@@ -6,6 +6,7 @@ import '@fontsource/fredoka/600.css'
 import '@fontsource/vt323/400.css'
 import './style.css'
 import { prepareMessage, type Message } from './messages'
+import { EMOJI_GROUPS, insertEmoji } from './picker'
 import { parseServerMessage, reconnectDelay } from './protocol'
 import { generateRoomId, roomFromHash } from './room'
 import {
@@ -37,6 +38,8 @@ const status = getElement<HTMLParagraphElement>('status')
 const share = getElement<HTMLButtonElement>('share')
 const themeButton = getElement<HTMLButtonElement>('theme')
 const themeColor = getElement<HTMLMetaElement>('theme-color')
+const picker = getElement<HTMLDivElement>('picker')
+const pickerToggle = getElement<HTMLButtonElement>('picker-toggle')
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
@@ -194,6 +197,7 @@ form.addEventListener('submit', (event) => {
   clearError()
   addMessage(result.message, true)
   input.value = ''
+  setPickerOpen(false)
 })
 
 input.addEventListener('input', clearError)
@@ -208,4 +212,70 @@ share.addEventListener('click', async () => {
   window.setTimeout(() => {
     share.textContent = 'Copy invite link'
   }, 2000)
+})
+
+
+/* Emoji picker */
+
+function buildPicker(): void {
+  for (const group of EMOJI_GROUPS) {
+    const section = document.createElement('section')
+    section.className = 'picker-group'
+
+    const heading = document.createElement('p')
+    heading.className = 'picker-heading'
+    heading.textContent = group.name
+
+    const grid = document.createElement('div')
+    grid.className = 'picker-grid'
+
+    for (const { char, name } of group.emoji) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'picker-emoji'
+      button.textContent = char
+      button.title = name
+      button.setAttribute('aria-label', name)
+      button.addEventListener('click', () => {
+        // The input keeps its cursor position even when it doesn't have focus,
+        // so picking several emoji in a row inserts them in order. Not focusing
+        // the input stops the phone keyboard from popping up over the picker.
+        const { value, caret } = insertEmoji(input.value, input.selectionStart, input.selectionEnd, char)
+        input.value = value
+        input.setSelectionRange(caret, caret)
+        clearError()
+      })
+      grid.append(button)
+    }
+
+    section.append(heading, grid)
+    picker.append(section)
+  }
+}
+
+function setPickerOpen(open: boolean): void {
+  picker.hidden = !open
+  pickerToggle.setAttribute('aria-expanded', String(open))
+  pickerToggle.setAttribute('aria-label', open ? 'Close emoji picker' : 'Open emoji picker')
+}
+
+buildPicker()
+
+// hidden can also be 'until-found' in newer HTML; anything but false counts as closed.
+pickerToggle.addEventListener('click', () => setPickerOpen(picker.hidden !== false))
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !picker.hidden) {
+    setPickerOpen(false)
+    pickerToggle.focus()
+  }
+})
+
+// Clicking anywhere outside the picker (and its button) closes it.
+document.addEventListener('click', (event) => {
+  if (picker.hidden) return
+  const target = event.target
+  if (target instanceof Node && !picker.contains(target) && !pickerToggle.contains(target)) {
+    setPickerOpen(false)
+  }
 })
