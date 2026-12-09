@@ -48,4 +48,29 @@ describe('insertEmoji', () => {
   it('clamps positions that are out of range', () => {
     expect(insertEmoji('🎉', 99, 5, '😀')).toEqual({ value: '🎉😀', caret: 4 })
   })
+
+  // Positions are UTF-16 code units: 👍🏽 and 🇳🇬 are 4 long, the family is 8, the keycap is 3.
+  const SKIN_TONE = '\u{1F44D}\u{1F3FD}'
+  const FLAG = '\u{1F1F3}\u{1F1EC}'
+  const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
+  const KEYCAP = '1\uFE0F\u20E3'
+
+  it.each([
+    { label: 'between spaces', value: ' 🎉 ', start: 1, end: 1, emoji: '😀', expected: ' 😀🎉 ', caret: 3 },
+    { label: 'after plain text', value: 'hi 🎉', start: 3, end: 3, emoji: '😀', expected: 'hi 😀🎉', caret: 5 },
+    { label: 'after a skin-tone emoji', value: SKIN_TONE, start: 4, end: 4, emoji: '😀', expected: `${SKIN_TONE}😀`, caret: 6 },
+    { label: 'after a flag', value: FLAG, start: 4, end: 4, emoji: '😀', expected: `${FLAG}😀`, caret: 6 },
+    { label: 'a family (ZWJ sequence)', value: '🎉', start: 2, end: 2, emoji: FAMILY, expected: `🎉${FAMILY}`, caret: 10 },
+    {
+      label: 'a keycap over a selected skin-tone emoji',
+      value: `${SKIN_TONE}🔥`,
+      start: 0,
+      end: 4,
+      emoji: KEYCAP,
+      expected: `${KEYCAP}🔥`,
+      caret: 3,
+    },
+  ])('inserts $label', ({ value, start, end, emoji, expected, caret }) => {
+    expect(insertEmoji(value, start, end, emoji)).toEqual({ value: expected, caret })
+  })
 })
