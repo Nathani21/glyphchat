@@ -28,6 +28,10 @@ reviews:
       instructions: >-
         Tests should cover edge cases: empty input, whitespace, multi-part emoji
         (skin tones, flags, ZWJ sequences, keycaps) and plain text mixed with emoji.
+    - path: "src/picker.ts"
+      instructions: >-
+        Pure logic and data. Every picker emoji must pass isEmojiOnly and count
+        as one emoji (tested). Keep to widely supported emoji (Unicode 13 or older).
     - path: "src/theme.ts"
       instructions: >-
         Pure logic. Saved themes are untrusted input. The theme list and storage
