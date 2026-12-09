@@ -76,6 +76,44 @@
   --logo-tilt: -8deg;
 }
 
+:root[data-theme='pager'] {
+  color-scheme: light;
+  --bg: #9bbc0f;
+  --bg-glow: #8bac0f;
+  --surface: #8bac0f;
+  --app-bg: #9bbc0f;
+  --border: #0f380f;
+  --text: #0f380f;
+  --text-h: #0f380f;
+  --accent: #0f380f;
+  --accent-2: #306230;
+  --accent-ink: #9bbc0f;
+  --warn: #306230;
+  --error: #0f380f;
+  --mine-bg: #8bac0f;
+  --mine-border: #0f380f;
+  --theirs-bg: transparent;
+  --theirs-border: #0f380f;
+  --line: 2px;
+  --pop: 4px 4px 0 #306230;
+  --glow: 0px;
+  --label-case: uppercase;
+  --label-spacing: 0.05em;
+  --font-display: 'VT323', ui-monospace, monospace;
+  --font-body: 'VT323', ui-monospace, monospace;
+  --font-label: 'VT323', ui-monospace, monospace;
+  --logo-stroke: #0f380f;
+  --logo-fill: none;
+  --logo-shadow: #306230;
+  --logo-shadow-fill: none;
+  --logo-shadow-x: 4px;
+  --logo-shadow-y: 4px;
+  --logo-face: #0f380f;
+  --logo-tilt: 0deg;
+
+  font-size: 20px;
+}
+
 *,
 *::before,
 *::after {
@@ -483,6 +521,93 @@ body::after {
 [data-theme='sticker'] .pill:active {
   translate: 2px 2px;
   box-shadow: 1px 1px 0 var(--text-h);
+}
+
+/* Pager extras: plastic case, LCD pixel grid, square corners, monochrome emoji */
+
+[data-theme='pager'] body {
+  background: #1c1d21;
+}
+
+[data-theme='pager'] body::after {
+  background:
+    repeating-linear-gradient(to bottom, rgba(15, 56, 15, 0.07) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(to right, rgba(15, 56, 15, 0.07) 0 1px, transparent 1px 3px);
+}
+
+[data-theme='pager'] #app {
+  border-inline: 12px solid #2a2c31;
+  box-shadow: inset 0 0 40px rgba(15, 56, 15, 0.35);
+}
+
+[data-theme='pager'] .wordmark {
+  font-size: 34px;
+  font-weight: 400;
+  color: var(--text-h);
+  text-shadow: 2px 2px 0 rgba(15, 56, 15, 0.25);
+  animation: none;
+}
+
+[data-theme='pager'] .logo-shadow,
+[data-theme='pager'] .empty-logo {
+  opacity: 1;
+}
+
+[data-theme='pager'] .pill,
+[data-theme='pager'] .input,
+[data-theme='pager'] .send,
+[data-theme='pager'] .message,
+[data-theme='pager'] .status::before {
+  border-radius: 0;
+}
+
+[data-theme='pager'] .pill,
+[data-theme='pager'] .send {
+  border: 2px solid var(--text-h);
+}
+
+[data-theme='pager'] .tagline,
+[data-theme='pager'] .status,
+[data-theme='pager'] .pill {
+  font-size: 16px;
+}
+
+[data-theme='pager'] .message-time {
+  font-size: 15px;
+}
+
+[data-theme='pager'] .send {
+  font-size: 20px;
+}
+
+[data-theme='pager'] .empty-hint,
+[data-theme='pager'] .error {
+  font-size: 18px;
+}
+
+/* The status light blinks instead of fading. */
+[data-theme='pager'] .status::before {
+  animation-timing-function: steps(1);
+}
+
+[data-theme='pager'] .message {
+  box-shadow: var(--pop);
+}
+
+/* Tint emoji green so they look like they're on the LCD. */
+[data-theme='pager'] .message-text {
+  filter: grayscale(1) sepia(1) hue-rotate(40deg) saturate(1.5) brightness(0.7);
+}
+
+[data-theme='pager'] .send:active,
+[data-theme='pager'] .pill:active {
+  translate: 2px 2px;
+  box-shadow: none;
+}
+
+/* Errors share the ink colour here, so mark them. */
+[data-theme='pager'] .error::before {
+  content: '! ';
 }
 
 @media (prefers-reduced-motion: reduce) {

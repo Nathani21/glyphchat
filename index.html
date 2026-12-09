@@ -14,7 +14,7 @@
       } catch (e) {
         // Storage blocked: fall through to the system setting.
       }
-      var known = saved === 'ghost' || saved === 'sticker'
+      var known = saved === 'ghost' || saved === 'sticker' || saved === 'pager'
       document.documentElement.dataset.theme = known
         ? saved
         : matchMedia('(prefers-color-scheme: dark)').matches ? 'ghost' : 'sticker'
