@@ -130,7 +130,9 @@ function clearError(): void {
 
 function addMessage(message: Message, mine: boolean): void {
   const item = document.createElement('li')
-  item.className = `message ${mine ? 'mine' : 'theirs'}${isBigEmoji(message.text) ? ' big' : ''}`
+  // The arrival animation is fixed when the message is added, so switching
+  // themes later restyles old messages without replaying their animation.
+  item.className = `message ${mine ? 'mine' : 'theirs'} arrive-${theme}${isBigEmoji(message.text) ? ' big' : ''}`
 
   const text = document.createElement('span')
   text.className = 'message-text'

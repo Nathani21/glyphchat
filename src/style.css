@@ -34,7 +34,6 @@
   --logo-shadow-y: 0px;
   --logo-face: #22d3ee;
   --logo-tilt: 0deg;
-  --arrive: ghost-in 0.45s ease-out both;
 
   font: 16px/1.5 var(--font-body);
   color: var(--text);
@@ -75,7 +74,6 @@
   --logo-shadow-y: 6px;
   --logo-face: #ffffff;
   --logo-tilt: -8deg;
-  --arrive: sticker-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 :root[data-theme='pager'] {
@@ -112,7 +110,6 @@
   --logo-shadow-y: 4px;
   --logo-face: #0f380f;
   --logo-tilt: 0deg;
-  --arrive: pager-in 0.5s steps(1) both;
 
   font-size: 20px;
 }
@@ -697,10 +694,18 @@ body::after {
   content: '! ';
 }
 
-/* Arrival animations: each theme picks one through --arrive. */
+/* Arrival animations: main.ts adds arrive-<theme> once, when a message is added. */
 
-.message {
-  animation: var(--arrive);
+.arrive-ghost {
+  animation: ghost-in 0.45s ease-out both;
+}
+
+.arrive-sticker {
+  animation: sticker-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.arrive-pager {
+  animation: pager-in 0.5s steps(1) both;
 }
 
 @keyframes ghost-in {
@@ -775,7 +780,9 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   .wordmark,
   .status::before,
-  .message {
+  .arrive-ghost,
+  .arrive-sticker,
+  .arrive-pager {
     animation: none;
   }
 }
