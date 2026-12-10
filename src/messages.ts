@@ -23,6 +23,15 @@ export function countEmoji(text: string): number {
   return count
 }
 
+/** Most emoji a message can have and still be shown large, without a bubble. */
+export const BIG_EMOJI_MAX = 3
+
+/** Short messages (1 to 3 emoji, as people see them) are shown large, like on phones. */
+export function isBigEmoji(text: string): boolean {
+  const count = countEmoji(text)
+  return count >= 1 && count <= BIG_EMOJI_MAX
+}
+
 /**
  * Checks what the user typed and turns it into a message, or explains why not.
  * The id and time are passed in so tests can be exact.
