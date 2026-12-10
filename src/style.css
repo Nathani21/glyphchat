@@ -34,6 +34,7 @@
   --logo-shadow-y: 0px;
   --logo-face: #22d3ee;
   --logo-tilt: 0deg;
+  --arrive: ghost-in 0.45s ease-out both;
 
   font: 16px/1.5 var(--font-body);
   color: var(--text);
@@ -74,6 +75,7 @@
   --logo-shadow-y: 6px;
   --logo-face: #ffffff;
   --logo-tilt: -8deg;
+  --arrive: sticker-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 :root[data-theme='pager'] {
@@ -110,6 +112,7 @@
   --logo-shadow-y: 4px;
   --logo-face: #0f380f;
   --logo-tilt: 0deg;
+  --arrive: pager-in 0.5s steps(1) both;
 
   font-size: 20px;
 }
@@ -694,9 +697,85 @@ body::after {
   content: '! ';
 }
 
+/* Arrival animations: each theme picks one through --arrive. */
+
+.message {
+  animation: var(--arrive);
+}
+
+@keyframes ghost-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-6px);
+    filter: blur(3px);
+  }
+  40% {
+    opacity: 1;
+    transform: translateX(3px);
+    filter: blur(0);
+  }
+  55% {
+    opacity: 0.6;
+    transform: translateX(-2px);
+  }
+  70%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sticker-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pager-in {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  25%,
+  75%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Big emoji: 1 to 3 emoji, no bubble. After the theme extras so it wins over their bubble styles. */
+
+.message.big {
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.message.big.mine {
+  align-items: flex-end;
+}
+
+.message.big.theirs {
+  align-items: flex-start;
+}
+
+.message.big .message-text {
+  font-size: 48px;
+  line-height: 1.1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wordmark,
-  .status::before {
+  .status::before,
+  .message {
     animation: none;
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_EMOJI, countEmoji, prepareMessage } from './messages'
+import { MAX_EMOJI, countEmoji, isBigEmoji, prepareMessage } from './messages'
 
 const NOW = new Date('2026-12-03T12:00:00Z')
 
@@ -69,5 +69,28 @@ describe('prepareMessage', () => {
       ok: false,
       error: `Too long: ${MAX_EMOJI} emoji max.`,
     })
+  })
+})
+
+
+describe('isBigEmoji', () => {
+  it.each([
+    { label: 'one emoji', text: '😀', expected: true },
+    { label: 'three emoji', text: '😀🎉🔥', expected: true },
+    { label: 'three emoji with spaces', text: '😀 🎉 🔥', expected: true },
+    { label: 'four emoji', text: '😀🎉🔥✨', expected: false },
+    {
+      label: 'three families (each counts as one)',
+      text: '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'.repeat(3),
+      expected: true,
+    },
+    {
+      label: 'a flag and two skin-tone emoji',
+      text: '\u{1F1F3}\u{1F1EC}\u{1F44D}\u{1F3FD}\u{1F44D}\u{1F3FD}',
+      expected: true,
+    },
+    { label: 'nothing', text: '', expected: false },
+  ])('$label → $expected', ({ text, expected }) => {
+    expect(isBigEmoji(text)).toBe(expected)
   })
 })

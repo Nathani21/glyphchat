@@ -5,7 +5,7 @@ import '@fontsource/fredoka/500.css'
 import '@fontsource/fredoka/600.css'
 import '@fontsource/vt323/400.css'
 import './style.css'
-import { prepareMessage, type Message } from './messages'
+import { isBigEmoji, prepareMessage, type Message } from './messages'
 import { EMOJI_GROUPS, insertEmoji } from './picker'
 import { parseServerMessage, reconnectDelay } from './protocol'
 import { generateRoomId, roomFromHash } from './room'
@@ -130,7 +130,7 @@ function clearError(): void {
 
 function addMessage(message: Message, mine: boolean): void {
   const item = document.createElement('li')
-  item.className = mine ? 'message mine' : 'message theirs'
+  item.className = `message ${mine ? 'mine' : 'theirs'}${isBigEmoji(message.text) ? ' big' : ''}`
 
   const text = document.createElement('span')
   text.className = 'message-text'
