@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_EMOJI } from './messages'
-import { parseServerMessage, reconnectDelay } from './protocol'
+import { MAX_ENVELOPE_LENGTH, parseServerMessage, reconnectDelay } from './protocol'
 
 const SENT_AT = '2026-12-05T12:00:00.000Z'
+const ENVELOPE = 'v1.AAECAwQFBgcICQoL.t51OmzV6TJItbx7QVdx4V86tX4nrzyEA'
 
 describe('parseServerMessage', () => {
-  it('reads an emoji message', () => {
-    const raw = JSON.stringify({ type: 'message', id: 'm1', text: '😀🎉', sentAt: SENT_AT })
+  it('reads an encrypted message', () => {
+    const raw = JSON.stringify({ type: 'message', id: 'm1', text: ENVELOPE, sentAt: SENT_AT })
     expect(parseServerMessage(raw)).toEqual({
       type: 'message',
       id: 'm1',
-      text: '😀🎉',
+      envelope: ENVELOPE,
       sentAt: new Date(SENT_AT),
     })
   })
@@ -31,20 +31,16 @@ describe('parseServerMessage', () => {
     { label: 'an array', raw: '[]' },
     { label: 'an unknown type', raw: '{"type":"shout"}' },
     {
-      label: 'a message containing text',
-      raw: JSON.stringify({ type: 'message', id: 'm1', text: 'hi 😀', sentAt: SENT_AT }),
-    },
-    {
-      label: 'a message over the emoji limit',
-      raw: JSON.stringify({ type: 'message', id: 'm1', text: '😀'.repeat(MAX_EMOJI + 1), sentAt: SENT_AT }),
+      label: 'a message longer than the relay allows',
+      raw: JSON.stringify({ type: 'message', id: 'm1', text: 'a'.repeat(MAX_ENVELOPE_LENGTH + 1), sentAt: SENT_AT }),
     },
     {
       label: 'a message with a bad date',
-      raw: JSON.stringify({ type: 'message', id: 'm1', text: '😀', sentAt: 'yesterday' }),
+      raw: JSON.stringify({ type: 'message', id: 'm1', text: ENVELOPE, sentAt: 'yesterday' }),
     },
     {
       label: 'a message without an id',
-      raw: JSON.stringify({ type: 'message', text: '😀', sentAt: SENT_AT }),
+      raw: JSON.stringify({ type: 'message', text: ENVELOPE, sentAt: SENT_AT }),
     },
     { label: 'a negative presence count', raw: '{"type":"presence","count":-1}' },
     { label: 'a presence count that is a string', raw: '{"type":"presence","count":"2"}' },

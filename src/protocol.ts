@@ -1,16 +1,16 @@
-import { isEmojiOnly } from './emoji'
-import { MAX_EMOJI, countEmoji } from './messages'
+/** Longest encrypted message the relay accepts (matches MAX_TEXT_LENGTH in server/src/rooms.ts). */
+export const MAX_ENVELOPE_LENGTH = 4096
 
-/** Everything the relay can send, after checking. */
+/** Everything the relay can send, after checking its shape. */
 export type ServerMessage =
-  | { type: 'message'; id: string; text: string; sentAt: Date }
+  | { type: 'message'; id: string; envelope: string; sentAt: Date }
   | { type: 'presence'; count: number }
   | { type: 'error'; error: string }
 
 /**
- * Checks one message from the relay. The relay passes on whatever other people send,
- * so a chat message is dropped unless it follows the emoji rules, even if the sender
- * bypassed their own app.
+ * Checks the shape of one message from the relay; everything from it is untrusted.
+ * Chat messages arrive encrypted, so the emoji rules are checked after decrypting
+ * (checkMessageText in messages.ts).
  */
 export function parseServerMessage(raw: string): ServerMessage | null {
   let data: unknown
@@ -26,10 +26,10 @@ export function parseServerMessage(raw: string): ServerMessage | null {
     case 'message': {
       const { id, text, sentAt } = value
       if (typeof id !== 'string' || typeof text !== 'string' || typeof sentAt !== 'string') return null
-      if (!isEmojiOnly(text) || countEmoji(text) > MAX_EMOJI) return null
+      if (text.length > MAX_ENVELOPE_LENGTH) return null
       const date = new Date(sentAt)
       if (Number.isNaN(date.getTime())) return null
-      return { type: 'message', id, text: text.trim(), sentAt: date }
+      return { type: 'message', id, envelope: text, sentAt: date }
     }
     case 'presence': {
       const { count } = value

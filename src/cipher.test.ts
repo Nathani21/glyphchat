@@ -10,7 +10,6 @@ import {
   parseKey,
   toBase64Url,
 } from './cipher'
-import { roomFromHash } from './room'
 
 const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
 const FLAG = '\u{1F1F3}\u{1F1EC}'
@@ -95,7 +94,7 @@ describe('deriveRoomId', () => {
   it('gives a valid room id that is the same for the same key and different for another', async () => {
     const bytes = generateKeyBytes()
     const id = await deriveRoomId(bytes)
-    expect(roomFromHash(`#room=${id}`)).toBe(id)
+    expect(id).toMatch(/^[0-9a-f]{20}$/)
     expect(await deriveRoomId(bytes)).toBe(id)
     const other = bytes.slice()
     other[0] ^= 1
