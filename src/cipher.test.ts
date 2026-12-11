@@ -81,6 +81,12 @@ describe('parseKey', () => {
   })
 })
 
+describe('importKey', () => {
+  it.each([16, 24, 31, 33])('refuses a %i-byte key (AES-256 only)', async (length) => {
+    await expect(importKey(new Uint8Array(length))).rejects.toThrow(RangeError)
+  })
+})
+
 describe('deriveRoomId', () => {
   it('matches an independent SHA-256 calculation', async () => {
     expect(await deriveRoomId(new Uint8Array(32))).toBe(ZERO_KEY_ROOM)
@@ -98,8 +104,14 @@ describe('deriveRoomId', () => {
 })
 
 describe('encryptText and decryptText', () => {
-  it('round-trips emoji, including multi-part ones', async () => {
-    const text = `😀 ${FAMILY}${FLAG}1\uFE0F\u20E3`
+  it.each([
+    { label: 'an empty message', text: '' },
+    { label: 'whitespace only', text: ' \t\n' },
+    { label: 'a skin-tone emoji', text: '\u{1F44D}\u{1F3FD}' },
+    { label: 'plain text mixed with emoji', text: 'hello \u{1F44D}\u{1F3FD}' },
+    { label: 'multi-part emoji (family, flag, keycap)', text: `😀 ${FAMILY}${FLAG}1\uFE0F\u20E3` },
+    { label: 'a leading byte-order mark', text: '\uFEFFhi 😀' },
+  ])('round-trips $label exactly', async ({ text }) => {
     expect(await decryptText(key, await encryptText(key, text))).toEqual({ ok: true, text })
   })
 

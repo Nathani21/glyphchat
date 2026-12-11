@@ -58,7 +58,12 @@ export function parseKey(text: string): Uint8Array<ArrayBuffer> | null {
 }
 
 /** Turns key bytes into a Web Crypto key that can encrypt and decrypt but never be exported. */
-export function importKey(bytes: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+export async function importKey(bytes: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  // Web Crypto would quietly accept 16 or 24 bytes as AES-128/192; glyphchat is AES-256 only.
+  // A wrong length is a programming mistake (links go through parseKey), so it throws.
+  if (bytes.length !== KEY_BYTES) {
+    throw new RangeError(`Room keys must be ${KEY_BYTES} bytes, got ${bytes.length}.`)
+  }
   return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 
@@ -100,7 +105,8 @@ export async function decryptText(key: CryptoKey, envelope: string): Promise<Dec
   }
   try {
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: ADDITIONAL_DATA }, key, ciphertext)
-    return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(plain) }
+    // ignoreBOM keeps a leading U+FEFF, so the text comes back exactly as it was sent.
+    return { ok: true, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain) }
   } catch {
     return { ok: false, error: 'Could not decrypt (wrong key or tampered message).' }
   }
