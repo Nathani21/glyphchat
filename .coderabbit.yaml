@@ -28,6 +28,12 @@ reviews:
       instructions: >-
         Tests should cover edge cases: empty input, whitespace, multi-part emoji
         (skin tones, flags, ZWJ sequences, keycaps) and plain text mixed with emoji.
+    - path: "src/cipher.ts"
+      instructions: >-
+        Security-critical, pure module. Web Crypto only (AES-256-GCM, SHA-256).
+        Every message needs a fresh random 12-byte IV. Decryption must never
+        throw on bad input; it returns { ok: false }. Keys stay in the URL
+        fragment. Flag any logging of keys or plaintext.
     - path: "src/picker.ts"
       instructions: >-
         Pure logic and data. Every picker emoji must pass isEmojiOnly and count
