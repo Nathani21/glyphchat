@@ -32,10 +32,6 @@ reviews:
       instructions: >-
         Pure logic and data. Every picker emoji must pass isEmojiOnly and count
         as one emoji (tested). Keep to widely supported emoji (Unicode 13 or older).
-    - path: "src/theme.ts"
-      instructions: >-
-        Pure logic. Saved themes are untrusted input. The theme list and storage
-        key must match the inline script in index.html (tested in theme.test.ts).
     - path: "src/room.ts"
       instructions: >-
         Pure logic. Must not touch the DOM. Room ids must stay unguessable

@@ -5,26 +5,14 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="An emoji-only messenger." />
-    <meta name="theme-color" id="theme-color" content="#07070c" />
+    <meta name="theme-color" content="#1c1d21" />
     <title>glyphchat</title>
-    <script>
-      var saved = null
-      try {
-        saved = localStorage.getItem('glyphchat-theme')
-      } catch (e) {
-        // Storage blocked: fall through to the system setting.
-      }
-      var known = saved === 'ghost' || saved === 'sticker' || saved === 'pager'
-      document.documentElement.dataset.theme = known
-        ? saved
-        : matchMedia('(prefers-color-scheme: dark)').matches ? 'ghost' : 'sticker'
-    </script>
   </head>
   <body>
     <div id="app">
       <header class="app-header">
         <div class="brand">
-          <svg class="logo" viewBox="26 32 132 122" width="40" height="40" aria-hidden="true" focusable="false">
+          <svg class="logo" viewBox="26 32 136 126" width="40" height="40" aria-hidden="true" focusable="false">
             <path class="logo-shadow" d="M63 40 H117 A28 28 0 0 1 145 68 V92 A28 28 0 0 1 117 120 H82 L54 146 L60 119 A28 28 0 0 1 35 92 V68 A28 28 0 0 1 63 40 Z" />
             <path class="logo-bubble" d="M63 40 H117 A28 28 0 0 1 145 68 V92 A28 28 0 0 1 117 120 H82 L54 146 L60 119 A28 28 0 0 1 35 92 V68 A28 28 0 0 1 63 40 Z" />
             <path class="logo-smile" d="M70 96 Q90 112 110 96" />
@@ -38,16 +26,13 @@
         </div>
         <div class="room">
           <p id="status" class="status" role="status" data-state="connecting">Searching for signal…</p>
-          <div class="room-actions">
-            <button id="theme" class="pill" type="button">◐ Ghost signal</button>
-            <button id="share" class="pill" type="button">Copy invite link</button>
-          </div>
+          <button id="share" class="pill" type="button">Copy invite link</button>
         </div>
       </header>
       <main class="chat">
         <ul id="messages" class="messages"></ul>
         <div id="empty" class="empty">
-          <svg class="logo empty-logo" viewBox="26 32 132 122" width="88" height="88" aria-hidden="true" focusable="false">
+          <svg class="logo empty-logo" viewBox="26 32 136 126" width="88" height="88" aria-hidden="true" focusable="false">
             <path class="logo-shadow" d="M63 40 H117 A28 28 0 0 1 145 68 V92 A28 28 0 0 1 117 120 H82 L54 146 L60 119 A28 28 0 0 1 35 92 V68 A28 28 0 0 1 63 40 Z" />
             <path class="logo-bubble" d="M63 40 H117 A28 28 0 0 1 145 68 V92 A28 28 0 0 1 117 120 H82 L54 146 L60 119 A28 28 0 0 1 35 92 V68 A28 28 0 0 1 63 40 Z" />
             <path class="logo-smile" d="M70 96 Q90 112 110 96" />

@@ -1,117 +1,19 @@
-/* Theme tokens. Ghost signal is the default; other themes override these. */
+/* Pager: a green LCD in a dark plastic case. */
 :root {
-  color-scheme: dark;
-  --bg: #07070c;
-  --bg-glow: #14142e;
-  --surface: #0e0e18;
-  --app-bg: transparent;
-  --border: #1f1f33;
-  --text: #a9a9c6;
-  --text-h: #f4f4ff;
-  --accent: #22d3ee;
-  --accent-2: #f0abfc;
-  --accent-ink: #04141a;
-  --warn: #fbbf24;
-  --error: #fb7185;
-  --mine-bg: rgba(34, 211, 238, 0.08);
-  --mine-border: rgba(34, 211, 238, 0.35);
-  --theirs-bg: rgba(240, 171, 252, 0.07);
-  --theirs-border: rgba(240, 171, 252, 0.3);
-  --line: 1px;
-  --pop: 0 0 16px rgba(34, 211, 238, 0.35);
-  --glow: 8px;
-  --label-case: uppercase;
-  --label-spacing: 0.1em;
-  --font-display: 'Space Grotesk', system-ui, sans-serif;
-  --font-body: 'Space Grotesk', system-ui, sans-serif;
-  --font-label: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  color-scheme: light;
+  --case: #1c1d21;
+  --bezel: #2a2c31;
+  --lcd: #9bbc0f;
+  --lcd-dark: #8bac0f;
+  --mid: #306230;
+  --ink: #0f380f;
+  --pop: 4px 4px 0 var(--mid);
+  --font: 'VT323', ui-monospace, monospace;
   --font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
-  --logo-stroke: #22d3ee;
-  --logo-fill: none;
-  --logo-shadow: #f0abfc;
-  --logo-shadow-fill: none;
-  --logo-shadow-x: 4px;
-  --logo-shadow-y: 0px;
-  --logo-face: #22d3ee;
-  --logo-tilt: 0deg;
 
-  font: 16px/1.5 var(--font-body);
-  color: var(--text);
-  background: var(--bg);
-}
-
-:root[data-theme='sticker'] {
-  color-scheme: light;
-  --bg: #fff4d6;
-  --bg-glow: #f5c95a;
-  --surface: #ffffff;
-  --app-bg: rgba(255, 255, 255, 0.75);
-  --border: #1e1b4b;
-  --text: #4c4577;
-  --text-h: #1e1b4b;
-  --accent: #7c3aed;
-  --accent-2: #f472b6;
-  --accent-ink: #ffffff;
-  --warn: #f59e0b;
-  --error: #be123c;
-  --mine-bg: #c4b5fd;
-  --mine-border: #1e1b4b;
-  --theirs-bg: #ffffff;
-  --theirs-border: #1e1b4b;
-  --line: 2px;
-  --pop: 3px 3px 0 #1e1b4b;
-  --glow: 0px;
-  --label-case: none;
-  --label-spacing: 0;
-  --font-display: 'Fredoka', system-ui, sans-serif;
-  --font-body: 'Fredoka', system-ui, sans-serif;
-  --font-label: 'Fredoka', system-ui, sans-serif;
-  --logo-stroke: #ffffff;
-  --logo-fill: #8b5cf6;
-  --logo-shadow: #1e1b4b;
-  --logo-shadow-fill: #1e1b4b;
-  --logo-shadow-x: 6px;
-  --logo-shadow-y: 6px;
-  --logo-face: #ffffff;
-  --logo-tilt: -8deg;
-}
-
-:root[data-theme='pager'] {
-  color-scheme: light;
-  --bg: #9bbc0f;
-  --bg-glow: #8bac0f;
-  --surface: #8bac0f;
-  --app-bg: #9bbc0f;
-  --border: #0f380f;
-  --text: #0f380f;
-  --text-h: #0f380f;
-  --accent: #0f380f;
-  --accent-2: #306230;
-  --accent-ink: #9bbc0f;
-  --warn: #306230;
-  --error: #0f380f;
-  --mine-bg: #8bac0f;
-  --mine-border: #0f380f;
-  --theirs-bg: transparent;
-  --theirs-border: #0f380f;
-  --line: 2px;
-  --pop: 4px 4px 0 #306230;
-  --glow: 0px;
-  --label-case: uppercase;
-  --label-spacing: 0.05em;
-  --font-display: 'VT323', ui-monospace, monospace;
-  --font-body: 'VT323', ui-monospace, monospace;
-  --font-label: 'VT323', ui-monospace, monospace;
-  --logo-stroke: #0f380f;
-  --logo-fill: none;
-  --logo-shadow: #306230;
-  --logo-shadow-fill: none;
-  --logo-shadow-x: 4px;
-  --logo-shadow-y: 4px;
-  --logo-face: #0f380f;
-  --logo-tilt: 0deg;
-
-  font-size: 20px;
+  font: 20px/1.4 var(--font);
+  color: var(--ink);
+  background: var(--case);
 }
 
 *,
@@ -122,23 +24,19 @@
 
 body {
   margin: 0;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% 0%, var(--bg-glow), transparent 70%),
-    var(--bg);
+  background: var(--case);
 }
 
-/* Faint scanlines over the whole page; clicks pass straight through. */
+/* LCD pixel grid over the whole page; clicks pass straight through. */
 body::after {
   content: '';
   position: fixed;
   inset: 0;
   z-index: 10;
   pointer-events: none;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.025) 0 1px,
-    transparent 1px 3px
-  );
+  background:
+    repeating-linear-gradient(to bottom, rgba(15, 56, 15, 0.07) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(to right, rgba(15, 56, 15, 0.07) 0 1px, transparent 1px 3px);
 }
 
 #app {
@@ -147,43 +45,37 @@ body::after {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  background: var(--app-bg);
-  border-inline: var(--line) solid var(--border);
+  background: var(--lcd);
+  border-inline: 12px solid var(--bezel);
+  box-shadow: inset 0 0 40px rgba(15, 56, 15, 0.35);
 }
 
-/* Logo (inline SVG, coloured by the theme) */
+/* Logo */
 
 .logo {
   display: block;
   overflow: visible;
-  rotate: var(--logo-tilt);
 }
 
 .logo path {
+  fill: none;
   stroke-width: 7;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .logo-shadow {
-  fill: var(--logo-shadow-fill);
-  stroke: var(--logo-shadow);
-  opacity: 0.85;
-  transform: translate(var(--logo-shadow-x), var(--logo-shadow-y));
+  stroke: var(--mid);
+  transform: translate(4px, 4px);
 }
 
-.logo-bubble {
-  fill: var(--logo-fill);
-  stroke: var(--logo-stroke);
-}
-
+.logo-bubble,
 .logo-smile {
-  fill: none;
-  stroke: var(--logo-face);
+  stroke: var(--ink);
 }
 
 .logo-eye {
-  fill: var(--logo-face);
+  fill: var(--ink);
 }
 
 /* Header */
@@ -195,7 +87,7 @@ body::after {
   justify-content: space-between;
   gap: 12px;
   padding: 16px 20px;
-  border-bottom: var(--line) solid var(--border);
+  border-bottom: 2px solid var(--ink);
 }
 
 .brand {
@@ -206,43 +98,25 @@ body::after {
 
 .wordmark {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  color: var(--text-h);
-  text-shadow: -1.5px 0 var(--accent-2), 1.5px 0 var(--accent);
-  animation: glitch 7s steps(1) infinite;
+  font-size: 34px;
+  font-weight: 400;
+  line-height: 1;
+  text-shadow: 2px 2px 0 rgba(15, 56, 15, 0.25);
 }
 
-@keyframes glitch {
-  0%,
-  92%,
-  100% {
-    transform: none;
-    text-shadow: -1.5px 0 var(--accent-2), 1.5px 0 var(--accent);
-  }
-  93% {
-    transform: translate(2px, -1px) skewX(-8deg);
-    text-shadow: -4px 0 var(--accent-2), 3px 0 var(--accent);
-  }
-  95% {
-    transform: translate(-2px, 1px);
-    text-shadow: 3px 0 var(--accent-2), -3px 0 var(--accent);
-  }
-  97% {
-    transform: translate(1px, 0) skewX(6deg);
-  }
+.tagline,
+.status,
+.pill,
+.empty-title,
+.picker-heading,
+.send {
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .tagline {
   margin: 0;
-  font-family: var(--font-label);
-  font-size: 12px;
-  letter-spacing: var(--label-spacing);
-  text-transform: var(--label-case);
-  color: var(--accent);
+  font-size: 16px;
 }
 
 .room {
@@ -252,67 +126,49 @@ body::after {
   gap: 6px;
 }
 
-.room-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
 .status {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-family: var(--font-label);
-  font-size: 12px;
-  letter-spacing: var(--label-spacing);
-  text-transform: var(--label-case);
-  color: var(--text-h);
+  font-size: 16px;
 }
 
+/* Status light: blinks while connecting or offline, steady once connected. */
 .status::before {
   content: '';
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: var(--warn);
-  box-shadow: 0 0 var(--glow) var(--warn);
-  animation: pulse 1.4s ease-in-out infinite;
+  background: var(--mid);
+  animation: blink 1.4s steps(1) infinite;
 }
 
 .status[data-state='online']::before {
-  background: var(--accent);
-  box-shadow: 0 0 var(--glow) var(--accent);
+  background: var(--ink);
   animation: none;
 }
 
 .status[data-state='offline']::before {
-  background: var(--error);
-  box-shadow: 0 0 var(--glow) var(--error);
+  background: var(--ink);
 }
 
-@keyframes pulse {
+@keyframes blink {
   50% {
-    opacity: 0.3;
+    opacity: 0.2;
   }
 }
 
 .pill {
   padding: 6px 12px;
-  font-family: var(--font-label);
-  font-size: 12px;
-  letter-spacing: var(--label-spacing);
-  text-transform: var(--label-case);
-  color: var(--accent);
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
   background: transparent;
-  border: var(--line) solid var(--mine-border);
-  border-radius: 999px;
+  border: 2px solid var(--ink);
   cursor: pointer;
 }
 
 .pill:hover {
-  border-color: var(--accent);
   box-shadow: var(--pop);
 }
 
@@ -342,418 +198,35 @@ body::after {
   align-items: baseline;
   gap: 10px;
   padding: 8px 14px;
-  border: var(--line) solid;
-  border-radius: 18px;
+  border: 2px solid var(--ink);
+  box-shadow: var(--pop);
 }
 
 .message.mine {
   align-self: flex-end;
-  background: var(--mine-bg);
-  border-color: var(--mine-border);
-  border-bottom-right-radius: 4px;
+  background: var(--lcd-dark);
 }
 
 .message.theirs {
   align-self: flex-start;
-  background: var(--theirs-bg);
-  border-color: var(--theirs-border);
-  border-bottom-left-radius: 4px;
+  background: transparent;
 }
 
+/* Tint emoji green so they look like they're on the LCD. */
 .message-text {
   font-family: var(--font-emoji);
   font-size: 28px;
   line-height: 1.2;
   overflow-wrap: anywhere;
-}
-
-.message-time {
-  font-family: var(--font-label);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.empty {
-  margin: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
-}
-
-.empty[hidden] {
-  display: none;
-}
-
-.empty-logo {
-  margin-bottom: 8px;
-  opacity: 0.35;
-}
-
-.empty-title {
-  margin: 0;
-  font-family: var(--font-label);
-  font-size: 14px;
-  letter-spacing: var(--label-spacing);
-  text-transform: var(--label-case);
-  color: var(--text-h);
-}
-
-.empty-hint {
-  margin: 0;
-  font-size: 14px;
-}
-
-/* Composer */
-
-.composer {
-  display: flex;
-  gap: 8px;
-  padding: 12px 20px;
-  border-top: var(--line) solid var(--border);
-  background: var(--surface);
-}
-
-.input {
-  flex: 1;
-  min-width: 0;
-  padding: 10px 16px;
-  font-family: var(--font-emoji);
-  font-size: 20px;
-  color: var(--text-h);
-  background: var(--bg);
-  border: var(--line) solid var(--border);
-  border-radius: 999px;
-}
-
-.input:focus-visible {
-  border-color: var(--accent);
-  box-shadow: var(--pop);
-}
-
-.send {
-  padding: 0 20px;
-  font-family: var(--font-label);
-  font-size: 14px;
-  letter-spacing: var(--label-spacing);
-  text-transform: var(--label-case);
-  color: var(--accent-ink);
-  background: var(--accent);
-  border: none;
-  border-radius: 999px;
-  cursor: pointer;
-  box-shadow: var(--pop);
-}
-
-.send:hover {
-  filter: brightness(1.15);
-}
-
-.input:focus-visible,
-.send:focus-visible,
-.pill:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.error {
-  margin: 0 20px 12px;
-  font-size: 14px;
-  color: var(--error);
-}
-
-.error[hidden] {
-  display: none;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* Emoji picker */
-
-.picker {
-  max-height: 240px;
-  overflow-y: auto;
-  padding: 12px 20px;
-  border-top: var(--line) solid var(--border);
-  background: var(--surface);
-}
-
-.picker[hidden] {
-  display: none;
-}
-
-.picker-group + .picker-group {
-  margin-top: 10px;
-}
-
-.picker-heading {
-  margin: 0 0 6px;
-  font-family: var(--font-label);
-  font-size: 12px;
-  letter-spacing: var(--label-spacing);
-  text-transform: var(--label-case);
-  color: var(--text);
-}
-
-.picker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
-  gap: 4px;
-}
-
-.picker-emoji {
-  aspect-ratio: 1;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  font-family: var(--font-emoji);
-  font-size: 24px;
-  line-height: 1;
-  background: transparent;
-  border: var(--line) solid transparent;
-  border-radius: 10px;
-  cursor: pointer;
-}
-
-.picker-emoji:hover {
-  background: var(--mine-bg);
-  border-color: var(--mine-border);
-}
-
-.picker-toggle {
-  flex: none;
-  width: 46px;
-  padding: 0;
-  font-family: var(--font-emoji);
-  font-size: 22px;
-  background: transparent;
-  border: var(--line) solid var(--border);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.picker-toggle[aria-expanded='true'] {
-  background: var(--mine-bg);
-  border-color: var(--accent);
-}
-
-.picker-emoji:focus-visible,
-.picker-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* Sticker sheet extras */
-
-[data-theme='sticker'] body {
-  background:
-    radial-gradient(var(--bg-glow) 1.5px, transparent 1.6px) 0 0 / 22px 22px,
-    var(--bg);
-}
-
-[data-theme='sticker'] body::after {
-  display: none;
-}
-
-[data-theme='sticker'] .wordmark {
-  font-weight: 600;
-  color: var(--accent);
-  text-shadow: 2px 2px 0 var(--text-h);
-  animation: none;
-}
-
-[data-theme='sticker'] .logo-shadow,
-[data-theme='sticker'] .empty-logo {
-  opacity: 1;
-}
-
-[data-theme='sticker'] .message {
-  box-shadow: var(--pop);
-}
-
-[data-theme='sticker'] .message.mine {
-  rotate: 1deg;
-}
-
-[data-theme='sticker'] .message.theirs {
-  rotate: -1deg;
-}
-
-[data-theme='sticker'] .send,
-[data-theme='sticker'] .pill {
-  border: 2px solid var(--text-h);
-}
-
-[data-theme='sticker'] .send:active,
-[data-theme='sticker'] .pill:active {
-  translate: 2px 2px;
-  box-shadow: 1px 1px 0 var(--text-h);
-}
-
-/* Pager extras: plastic case, LCD pixel grid, square corners, monochrome emoji */
-
-[data-theme='pager'] body {
-  background: #1c1d21;
-}
-
-[data-theme='pager'] body::after {
-  background:
-    repeating-linear-gradient(to bottom, rgba(15, 56, 15, 0.07) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(to right, rgba(15, 56, 15, 0.07) 0 1px, transparent 1px 3px);
-}
-
-[data-theme='pager'] #app {
-  border-inline: 12px solid #2a2c31;
-  box-shadow: inset 0 0 40px rgba(15, 56, 15, 0.35);
-}
-
-[data-theme='pager'] .wordmark {
-  font-size: 34px;
-  font-weight: 400;
-  color: var(--text-h);
-  text-shadow: 2px 2px 0 rgba(15, 56, 15, 0.25);
-  animation: none;
-}
-
-[data-theme='pager'] .logo-shadow,
-[data-theme='pager'] .empty-logo {
-  opacity: 1;
-}
-
-[data-theme='pager'] .pill,
-[data-theme='pager'] .input,
-[data-theme='pager'] .send,
-[data-theme='pager'] .message,
-[data-theme='pager'] .status::before {
-  border-radius: 0;
-}
-
-[data-theme='pager'] .pill,
-[data-theme='pager'] .send {
-  border: 2px solid var(--text-h);
-}
-
-[data-theme='pager'] .tagline,
-[data-theme='pager'] .status,
-[data-theme='pager'] .pill {
-  font-size: 16px;
-}
-
-[data-theme='pager'] .message-time {
-  font-size: 15px;
-}
-
-[data-theme='pager'] .send {
-  font-size: 20px;
-}
-
-[data-theme='pager'] .empty-hint,
-[data-theme='pager'] .error {
-  font-size: 18px;
-}
-
-[data-theme='pager'] .picker-emoji,
-[data-theme='pager'] .picker-toggle {
-  border-radius: 0;
-}
-
-[data-theme='pager'] .picker-heading {
-  font-size: 16px;
-}
-
-/* The status light blinks instead of fading. */
-[data-theme='pager'] .status::before {
-  animation-timing-function: steps(1);
-}
-
-[data-theme='pager'] .message {
-  box-shadow: var(--pop);
-}
-
-/* Tint emoji green so they look like they're on the LCD. */
-[data-theme='pager'] .message-text {
   filter: grayscale(1) sepia(1) hue-rotate(40deg) saturate(1.5) brightness(0.7);
 }
 
-[data-theme='pager'] .send:active,
-[data-theme='pager'] .pill:active {
-  translate: 2px 2px;
-  box-shadow: none;
+.message-time {
+  font-size: 15px;
+  white-space: nowrap;
 }
 
-/* Errors share the ink colour here, so mark them. */
-[data-theme='pager'] .error::before {
-  content: '! ';
-}
-
-/* Arrival animations: main.ts adds arrive-<theme> once, when a message is added. */
-
-.arrive-ghost {
-  animation: ghost-in 0.45s ease-out both;
-}
-
-.arrive-sticker {
-  animation: sticker-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-
-.arrive-pager {
-  animation: pager-in 0.5s steps(1) both;
-}
-
-@keyframes ghost-in {
-  0% {
-    opacity: 0;
-    transform: translateX(-6px);
-    filter: blur(3px);
-  }
-  40% {
-    opacity: 1;
-    transform: translateX(3px);
-    filter: blur(0);
-  }
-  55% {
-    opacity: 0.6;
-    transform: translateX(-2px);
-  }
-  70%,
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes sticker-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.6) rotate(-6deg);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes pager-in {
-  0%,
-  50% {
-    opacity: 0;
-  }
-  25%,
-  75%,
-  100% {
-    opacity: 1;
-  }
-}
-
-/* Big emoji: 1 to 3 emoji, no bubble. After the theme extras so it wins over their bubble styles. */
+/* Big emoji: 1 to 3 emoji, no bubble. */
 
 .message.big {
   flex-direction: column;
@@ -777,12 +250,194 @@ body::after {
   line-height: 1.1;
 }
 
+/* New messages blink twice as they arrive. */
+.arrive {
+  animation: arrive 0.5s steps(1) both;
+}
+
+@keyframes arrive {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  25%,
+  75%,
+  100% {
+    opacity: 1;
+  }
+}
+
+.empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.empty[hidden] {
+  display: none;
+}
+
+.empty-logo {
+  margin-bottom: 8px;
+}
+
+.empty-title {
+  margin: 0;
+}
+
+.empty-hint {
+  margin: 0;
+  font-size: 18px;
+}
+
+/* Emoji picker */
+
+.picker {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 12px 20px;
+  border-top: 2px solid var(--ink);
+  background: var(--lcd-dark);
+}
+
+.picker[hidden] {
+  display: none;
+}
+
+.picker-group + .picker-group {
+  margin-top: 10px;
+}
+
+.picker-heading {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 4px;
+}
+
+/* Picker emoji keep their colours so 💚 and 💙 are easy to tell apart. */
+.picker-emoji {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-family: var(--font-emoji);
+  font-size: 24px;
+  line-height: 1;
+  background: transparent;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.picker-emoji:hover {
+  background: var(--lcd);
+  border-color: var(--ink);
+}
+
+/* Composer */
+
+.composer {
+  display: flex;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 2px solid var(--ink);
+  background: var(--lcd-dark);
+}
+
+.picker-toggle {
+  flex: none;
+  width: 46px;
+  padding: 0;
+  font-family: var(--font-emoji);
+  font-size: 22px;
+  background: transparent;
+  border: 2px solid var(--ink);
+  cursor: pointer;
+}
+
+.picker-toggle[aria-expanded='true'] {
+  background: var(--lcd);
+  box-shadow: var(--pop);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 16px;
+  font-family: var(--font-emoji);
+  font-size: 20px;
+  color: var(--ink);
+  background: var(--lcd);
+  border: 2px solid var(--ink);
+  border-radius: 0;
+}
+
+.input:focus-visible {
+  box-shadow: var(--pop);
+}
+
+.send {
+  padding: 0 20px;
+  font: inherit;
+  color: var(--lcd);
+  background: var(--ink);
+  border: 2px solid var(--ink);
+  cursor: pointer;
+  box-shadow: var(--pop);
+}
+
+.send:hover {
+  filter: brightness(1.3);
+}
+
+.send:active,
+.pill:active {
+  translate: 2px 2px;
+  box-shadow: none;
+}
+
+.input:focus-visible,
+.send:focus-visible,
+.pill:focus-visible,
+.picker-emoji:focus-visible,
+.picker-toggle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Errors share the ink colour, so mark them. */
+.error {
+  margin: 0 20px 12px;
+  font-size: 18px;
+}
+
+.error::before {
+  content: '! ';
+}
+
+.error[hidden] {
+  display: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .wordmark,
   .status::before,
-  .arrive-ghost,
-  .arrive-sticker,
-  .arrive-pager {
+  .arrive {
     animation: none;
   }
 }
