@@ -1,5 +1,9 @@
-/** Longest message text accepted, in UTF-16 code units. */
-export const MAX_TEXT_LENGTH = 1000
+/**
+ * Longest message text accepted, in UTF-16 code units. Messages arrive encrypted
+ * ("v1.<iv>.<ciphertext>" in base64url, about 4/3 the size of the bytes plus a
+ * 16-byte tag), so this leaves plenty of room above the app's own length cap.
+ */
+export const MAX_TEXT_LENGTH = 4096
 /** Largest WebSocket frame accepted, in bytes. */
 export const MAX_PAYLOAD_BYTES = 16 * 1024
 /** Most people allowed in one room. */
