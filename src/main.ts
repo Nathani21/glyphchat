@@ -39,12 +39,14 @@ function roomKeyBytes(): Uint8Array<ArrayBuffer> {
   return created
 }
 
+// Opening a different invite link in this tab switches rooms. Registered before
+// any await, so a link change during startup can't be missed.
+window.addEventListener('hashchange', () => location.reload())
+
 const keyBytes = roomKeyBytes()
 // The relay only ever sees this id (a hash of the key) and encrypted text, never the key.
 const roomId = await deriveRoomId(keyBytes)
 const roomKey = await importKey(keyBytes)
-// Opening a different invite link in this tab switches rooms.
-window.addEventListener('hashchange', () => location.reload())
 
 /* Chat */
 
@@ -65,7 +67,7 @@ function clearError(): void {
   input.removeAttribute('aria-invalid')
 }
 
-function addMessage(message: Message, mine: boolean): void {
+function addMessage(message: Message, mine: boolean): HTMLLIElement {
   const item = document.createElement('li')
   item.className = `message ${mine ? 'mine' : 'theirs'} arrive${isBigEmoji(message.text) ? ' big' : ''}`
 
@@ -82,6 +84,15 @@ function addMessage(message: Message, mine: boolean): void {
   list.append(item)
   empty.hidden = true
   item.scrollIntoView({ block: 'end' })
+  return item
+}
+
+/** Marks one of your messages as not sent, so it never looks delivered when it wasn't. */
+function markFailed(item: HTMLLIElement): void {
+  item.classList.add('failed')
+  const time = item.querySelector('.message-time')
+  if (time) time.textContent = 'Not sent'
+  showError("That message wasn't sent: the connection dropped. Send it again.")
 }
 
 // Encrypting and decrypting are asynchronous. These queues keep messages in order:
@@ -146,7 +157,7 @@ form.addEventListener('submit', (event) => {
     return
   }
   clearError()
-  addMessage(result.message, true)
+  const item = addMessage(result.message, true)
   input.value = ''
   setPickerOpen(false)
 
@@ -154,9 +165,15 @@ form.addEventListener('submit', (event) => {
   outgoing = outgoing
     .then(async () => {
       const envelope = await encryptText(roomKey, text)
+      // Checked right before sending, in the same step: the connection may have
+      // dropped while this (or an earlier message) was being encrypted.
+      if (ws.readyState !== WebSocket.OPEN) {
+        markFailed(item)
+        return
+      }
       ws.send(JSON.stringify({ type: 'send', text: envelope }))
     })
-    .catch(() => showError('Could not encrypt that message.'))
+    .catch(() => markFailed(item))
 })
 
 input.addEventListener('input', clearError)
