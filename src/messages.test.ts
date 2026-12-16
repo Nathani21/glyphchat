@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_EMOJI, countEmoji, isBigEmoji, prepareMessage } from './messages'
+import { MAX_EMOJI, MAX_MESSAGE_LENGTH, checkMessageText, countEmoji, isBigEmoji, prepareMessage } from './messages'
 
 const NOW = new Date('2026-12-03T12:00:00Z')
 
@@ -49,6 +49,13 @@ describe('prepareMessage', () => {
     expect(prepareMessage('😀'.repeat(MAX_EMOJI), 'id', NOW).ok).toBe(true)
   })
 
+  it('rejects emoji padded with spaces past the length cap', () => {
+    expect(prepareMessage(`😀${' '.repeat(MAX_MESSAGE_LENGTH)}😀`, 'id', NOW)).toEqual({
+      ok: false,
+      error: 'Too long for one message.',
+    })
+  })
+
     const MULTI_PART = [
     { label: 'skin tone', emoji: '\u{1F44D}\u{1F3FD}' },
     { label: 'flag', emoji: '\u{1F1F3}\u{1F1EC}' },
@@ -92,5 +99,16 @@ describe('isBigEmoji', () => {
     { label: 'nothing', text: '', expected: false },
   ])('$label → $expected', ({ text, expected }) => {
     expect(isBigEmoji(text)).toBe(expected)
+  })
+})
+
+
+describe('checkMessageText (also used for decrypted incoming messages)', () => {
+  it('accepts emoji and trims spaces', () => {
+    expect(checkMessageText('  🔥🎉 ')).toEqual({ ok: true, text: '🔥🎉' })
+  })
+
+  it('rejects text someone sent by bypassing their app', () => {
+    expect(checkMessageText('hi 😀').ok).toBe(false)
   })
 })

@@ -1,9 +1,10 @@
 import '@fontsource/vt323/400.css'
 import './style.css'
-import { isBigEmoji, prepareMessage, type Message } from './messages'
+import { decryptText, deriveRoomId, encodeKey, encryptText, generateKeyBytes, importKey } from './cipher'
+import { checkMessageText, isBigEmoji, prepareMessage, type Message } from './messages'
 import { EMOJI_GROUPS, insertEmoji } from './picker'
 import { parseServerMessage, reconnectDelay } from './protocol'
-import { generateRoomId, roomFromHash } from './room'
+import { keyFromHash } from './room'
 
 const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || 'ws://localhost:8080'
 
@@ -27,25 +28,25 @@ const pickerToggle = getElement<HTMLButtonElement>('picker-toggle')
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
-/* Room */
+/* Room and key */
 
-/** A random number from 0 up to 1 from the browser's secure generator, so room links can't be guessed. */
-function secureRandom(): number {
-  return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
-}
-
-/** The room in the link, or a new one (written into the address bar so it can be shared). */
-function currentRoom(): string {
-  const existing = roomFromHash(location.hash)
+/** The key from the invite link, or a new one written into the address bar so the link can be shared. */
+function roomKeyBytes(): Uint8Array<ArrayBuffer> {
+  const existing = keyFromHash(location.hash)
   if (existing) return existing
-  const created = generateRoomId(secureRandom)
-  history.replaceState(null, '', `#room=${created}`)
+  const created = generateKeyBytes()
+  history.replaceState(null, '', `#k=${encodeKey(created)}`)
   return created
 }
 
-const roomId = currentRoom()
-// Opening a different invite link in this tab switches rooms.
+// Opening a different invite link in this tab switches rooms. Registered before
+// any await, so a link change during startup can't be missed.
 window.addEventListener('hashchange', () => location.reload())
+
+const keyBytes = roomKeyBytes()
+// The relay only ever sees this id (a hash of the key) and encrypted text, never the key.
+const roomId = await deriveRoomId(keyBytes)
+const roomKey = await importKey(keyBytes)
 
 /* Chat */
 
@@ -66,7 +67,7 @@ function clearError(): void {
   input.removeAttribute('aria-invalid')
 }
 
-function addMessage(message: Message, mine: boolean): void {
+function addMessage(message: Message, mine: boolean): HTMLLIElement {
   const item = document.createElement('li')
   item.className = `message ${mine ? 'mine' : 'theirs'} arrive${isBigEmoji(message.text) ? ' big' : ''}`
 
@@ -83,6 +84,28 @@ function addMessage(message: Message, mine: boolean): void {
   list.append(item)
   empty.hidden = true
   item.scrollIntoView({ block: 'end' })
+  return item
+}
+
+/** Marks one of your messages as not sent, so it never looks delivered when it wasn't. */
+function markFailed(item: HTMLLIElement): void {
+  item.classList.add('failed')
+  const time = item.querySelector('.message-time')
+  if (time) time.textContent = 'Not sent'
+  showError("That message wasn't sent: the connection dropped. Send it again.")
+}
+
+// Encrypting and decrypting are asynchronous. These queues keep messages in order:
+// incoming ones are shown in the order they arrived, outgoing ones leave in the order sent.
+let incoming: Promise<void> = Promise.resolve()
+let outgoing: Promise<void> = Promise.resolve()
+
+async function receive(id: string, envelope: string, sentAt: Date): Promise<void> {
+  const decrypted = await decryptText(roomKey, envelope)
+  if (!decrypted.ok) return // Not readable with this room's key: drop it.
+  const check = checkMessageText(decrypted.text)
+  if (!check.ok) return // Someone bypassed their app's rules: drop it.
+  addMessage({ id, text: check.text, sentAt }, false)
 }
 
 let socket: WebSocket | null = null
@@ -102,7 +125,8 @@ function connect(): void {
     const message = parseServerMessage(event.data)
     if (!message) return
     if (message.type === 'message') {
-      addMessage(message, false)
+      const { id, envelope, sentAt } = message
+      incoming = incoming.then(() => receive(id, envelope, sentAt))
     } else if (message.type === 'presence') {
       setStatus(message.count === 1 ? 'Signal · only you' : `Signal · ${message.count} connected`, 'online')
     } else {
@@ -127,15 +151,29 @@ form.addEventListener('submit', (event) => {
     showError(result.error)
     return
   }
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
+  const ws = socket
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
     showError('Not connected yet. Try again in a moment.')
     return
   }
-  socket.send(JSON.stringify({ type: 'send', text: result.message.text }))
   clearError()
-  addMessage(result.message, true)
+  const item = addMessage(result.message, true)
   input.value = ''
   setPickerOpen(false)
+
+  const { text } = result.message
+  outgoing = outgoing
+    .then(async () => {
+      const envelope = await encryptText(roomKey, text)
+      // Checked right before sending, in the same step: the connection may have
+      // dropped while this (or an earlier message) was being encrypted.
+      if (ws.readyState !== WebSocket.OPEN) {
+        markFailed(item)
+        return
+      }
+      ws.send(JSON.stringify({ type: 'send', text: envelope }))
+    })
+    .catch(() => markFailed(item))
 })
 
 input.addEventListener('input', clearError)

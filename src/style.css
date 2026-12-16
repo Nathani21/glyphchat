@@ -226,6 +226,12 @@ body::after {
   white-space: nowrap;
 }
 
+/* One of your messages that never left because the connection dropped. */
+.message.failed {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
 /* Big emoji: 1 to 3 emoji, no bubble. */
 
 .message.big {

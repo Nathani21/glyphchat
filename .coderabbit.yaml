@@ -40,12 +40,13 @@ reviews:
         as one emoji (tested). Keep to widely supported emoji (Unicode 13 or older).
     - path: "src/room.ts"
       instructions: >-
-        Pure logic. Must not touch the DOM. Room ids must stay unguessable
-        (secure randomness is passed in) and match the server's rules.
+        Pure logic. Reads the room key from the invite link's #fragment. The key
+        must never be sent to the relay, logged, or stored outside the fragment.
     - path: "src/protocol.ts"
       instructions: >-
-        Pure logic. Everything from the relay is untrusted: chat messages must
-        pass the emoji-only rule and limit before they can be shown.
+        Pure logic. Everything from the relay is untrusted. Chat messages arrive
+        encrypted; main.ts must decrypt them and pass checkMessageText before
+        showing them.
     - path: "server/src/rooms.ts"
       instructions: >-
         Pure logic. Must not import ws or node:http. Every export needs a doc
