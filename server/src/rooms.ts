@@ -14,6 +14,12 @@ export const MAX_PEOPLE_PER_ROOM = 10
 export const RATE_LIMIT = 5
 /** Length of the rate-limit window, in milliseconds. */
 export const RATE_WINDOW_MS = 1000
+/**
+ * How often the relay pings every connection. Browsers answer automatically; a
+ * connection that missed the last ping (a phone that went to sleep without closing
+ * it) is dropped, so people counts stay right.
+ */
+export const HEARTBEAT_MS = 30_000
 /** A recipient with this many bytes still waiting to be sent isn't keeping up and is disconnected. */
 export const MAX_BUFFERED_BYTES = 1024 * 1024
 

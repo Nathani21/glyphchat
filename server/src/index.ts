@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
+  HEARTBEAT_MS,
   MAX_BUFFERED_BYTES,
   MAX_PAYLOAD_BYTES,
   RATE_LIMIT,
@@ -43,10 +44,15 @@ function broadcastPresence(roomId: string): void {
   for (const member of rooms.members(roomId)) send(member, { type: 'presence', count })
 }
 
+// Connections that answered the most recent ping.
+const alive = new WeakSet<WebSocket>()
+
 wss.on('connection', (socket, request) => {
   // Without this listener, one bad frame (for example an oversized message) would crash
   // the whole server. ws closes the socket itself, and the 'close' handler cleans up.
   socket.on('error', () => {})
+  alive.add(socket)
+  socket.on('pong', () => alive.add(socket))
 
   const origin = request.headers.origin ?? ''
   if (!ALLOWED_ORIGINS.has(origin)) {
@@ -95,6 +101,21 @@ wss.on('connection', (socket, request) => {
     broadcastPresence(roomId)
   })
 })
+
+const heartbeat = setInterval(() => {
+  for (const socket of wss.clients) {
+    if (socket.readyState !== socket.OPEN) continue
+    if (!alive.has(socket)) {
+      // No answer to the last ping: a ghost. terminate() fires 'close', which updates the count.
+      socket.terminate()
+      continue
+    }
+    alive.delete(socket)
+    socket.ping()
+  }
+}, HEARTBEAT_MS)
+
+wss.on('close', () => clearInterval(heartbeat))
 
 server.listen(PORT, () => {
   console.log(`glyphchat relay listening on port ${PORT}`)
