@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  HEARTBEAT_MS,
   MAX_TEXT_LENGTH,
   RoomRegistry,
   createRateLimiter,
@@ -102,5 +103,15 @@ describe('RoomRegistry', () => {
   it('ignores leaving a room that does not exist', () => {
     const rooms = new RoomRegistry<string>(10)
     expect(() => rooms.leave('nowhere', 'ada')).not.toThrow()
+  })
+})
+
+
+describe('HEARTBEAT_MS', () => {
+  it('clears a ghost connection within a minute without pinging wastefully often', () => {
+    // A ghost misses one ping and is dropped at the next, so it lasts at most two beats.
+    expect(HEARTBEAT_MS * 2).toBeLessThanOrEqual(60_000)
+    // Much more often than every 10 seconds would keep phones' radios busy for nothing.
+    expect(HEARTBEAT_MS).toBeGreaterThanOrEqual(10_000)
   })
 })
