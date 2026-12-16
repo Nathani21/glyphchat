@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  HEARTBEAT_MS,
+  Heartbeat,
   MAX_TEXT_LENGTH,
   RoomRegistry,
   createRateLimiter,
@@ -102,5 +104,54 @@ describe('RoomRegistry', () => {
   it('ignores leaving a room that does not exist', () => {
     const rooms = new RoomRegistry<string>(10)
     expect(() => rooms.leave('nowhere', 'ada')).not.toThrow()
+  })
+})
+
+
+describe('HEARTBEAT_MS', () => {
+  it('clears a ghost connection within a minute without pinging wastefully often', () => {
+    // A ghost misses one ping and is dropped at the next, so it lasts at most two beats.
+    expect(HEARTBEAT_MS * 2).toBeLessThanOrEqual(60_000)
+    // Much more often than every 10 seconds would keep phones' radios busy for nothing.
+    expect(HEARTBEAT_MS).toBeGreaterThanOrEqual(10_000)
+  })
+})
+
+
+describe('Heartbeat', () => {
+  it('pings a new connection on the first beat', () => {
+    const heartbeat = new Heartbeat<{ id: string }>()
+    const phone = { id: 'phone' }
+    heartbeat.markAlive(phone)
+    expect(heartbeat.beat([phone])).toEqual({ drop: [], ping: [phone] })
+  })
+
+  it('drops a connection that never answers, on the second beat', () => {
+    const heartbeat = new Heartbeat<{ id: string }>()
+    const phone = { id: 'phone' }
+    heartbeat.markAlive(phone)
+    heartbeat.beat([phone]) // pinged, but no answer comes
+    expect(heartbeat.beat([phone])).toEqual({ drop: [phone], ping: [] })
+  })
+
+  it('keeps a connection that answers every ping', () => {
+    const heartbeat = new Heartbeat<{ id: string }>()
+    const laptop = { id: 'laptop' }
+    heartbeat.markAlive(laptop)
+    for (let beat = 0; beat < 5; beat++) {
+      expect(heartbeat.beat([laptop])).toEqual({ drop: [], ping: [laptop] })
+      heartbeat.markAlive(laptop) // the pong
+    }
+  })
+
+  it('drops only the silent one when one answers and one does not', () => {
+    const heartbeat = new Heartbeat<{ id: string }>()
+    const laptop = { id: 'laptop' }
+    const phone = { id: 'phone' }
+    heartbeat.markAlive(laptop)
+    heartbeat.markAlive(phone)
+    heartbeat.beat([laptop, phone])
+    heartbeat.markAlive(laptop) // only the laptop answers
+    expect(heartbeat.beat([laptop, phone])).toEqual({ drop: [phone], ping: [laptop] })
   })
 })
