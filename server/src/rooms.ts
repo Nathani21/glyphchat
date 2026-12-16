@@ -129,3 +129,35 @@ export class RoomRegistry<T> {
     return this.#rooms.size
   }
 }
+
+
+/**
+ * Decides who gets pinged and who gets dropped on each heartbeat. A connection counts
+ * as alive when it joins and each time it answers a ping. On every beat, connections
+ * that haven't answered since the previous beat are dropped; the rest are pinged and
+ * must answer before the next one. So a silent connection lasts at most two beats.
+ * Generic so tests can use plain objects instead of sockets.
+ */
+export class Heartbeat<T extends object> {
+  readonly #answered = new WeakSet<T>()
+
+  /** A new connection, or one that just answered a ping. */
+  markAlive(member: T): void {
+    this.#answered.add(member)
+  }
+
+  /** One beat over the given connections: who to drop now and who to ping. */
+  beat(members: Iterable<T>): { drop: T[]; ping: T[] } {
+    const drop: T[] = []
+    const ping: T[] = []
+    for (const member of members) {
+      if (this.#answered.has(member)) {
+        this.#answered.delete(member)
+        ping.push(member)
+      } else {
+        drop.push(member)
+      }
+    }
+    return { drop, ping }
+  }
+}

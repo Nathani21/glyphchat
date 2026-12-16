@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
   HEARTBEAT_MS,
+  Heartbeat,
   MAX_BUFFERED_BYTES,
   MAX_PAYLOAD_BYTES,
   RATE_LIMIT,
@@ -44,15 +45,14 @@ function broadcastPresence(roomId: string): void {
   for (const member of rooms.members(roomId)) send(member, { type: 'presence', count })
 }
 
-// Connections that answered the most recent ping.
-const alive = new WeakSet<WebSocket>()
+const heartbeat = new Heartbeat<WebSocket>()
 
 wss.on('connection', (socket, request) => {
   // Without this listener, one bad frame (for example an oversized message) would crash
   // the whole server. ws closes the socket itself, and the 'close' handler cleans up.
   socket.on('error', () => {})
-  alive.add(socket)
-  socket.on('pong', () => alive.add(socket))
+  heartbeat.markAlive(socket)
+  socket.on('pong', () => heartbeat.markAlive(socket))
 
   const origin = request.headers.origin ?? ''
   if (!ALLOWED_ORIGINS.has(origin)) {
@@ -102,20 +102,15 @@ wss.on('connection', (socket, request) => {
   })
 })
 
-const heartbeat = setInterval(() => {
-  for (const socket of wss.clients) {
-    if (socket.readyState !== socket.OPEN) continue
-    if (!alive.has(socket)) {
-      // No answer to the last ping: a ghost. terminate() fires 'close', which updates the count.
-      socket.terminate()
-      continue
-    }
-    alive.delete(socket)
-    socket.ping()
-  }
+const beatTimer = setInterval(() => {
+  const open = [...wss.clients].filter((socket) => socket.readyState === socket.OPEN)
+  const { drop, ping } = heartbeat.beat(open)
+  // No answer to the last ping: a ghost. terminate() fires 'close', which updates the count.
+  for (const socket of drop) socket.terminate()
+  for (const socket of ping) socket.ping()
 }, HEARTBEAT_MS)
 
-wss.on('close', () => clearInterval(heartbeat))
+wss.on('close', () => clearInterval(beatTimer))
 
 server.listen(PORT, () => {
   console.log(`glyphchat relay listening on port ${PORT}`)
