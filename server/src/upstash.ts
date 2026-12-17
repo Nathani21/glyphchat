@@ -7,6 +7,10 @@ export class UpstashStore implements KeyValueStore {
 
   /** Throws if the URL or token can't be used (index.ts catches this). */
   constructor(url: string, token: string) {
+    // The token goes in every request's header, so it must only ever travel over HTTPS.
+    if (new URL(url).protocol !== 'https:') {
+      throw new Error('Upstash URL must start with https:// (otherwise the token would travel unencrypted).')
+    }
     // Values are stored and returned as plain strings, never parsed as JSON.
     this.#redis = new Redis({ url, token, automaticDeserialization: false })
   }

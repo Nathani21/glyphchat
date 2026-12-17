@@ -54,9 +54,11 @@ const store = createStore()
 /** Writes and reads one key. Runs after the relay is listening, has a deadline, and never throws. */
 async function checkStorage(): Promise<void> {
   try {
+    // A key per run, so two relays starting at once can't read each other's value.
+    const key = `glyphchat:startup:${randomUUID()}`
     const stamp = new Date().toISOString()
-    await store.set('glyphchat:startup', stamp, 3600)
-    const ok = (await store.get('glyphchat:startup')) === stamp
+    await store.set(key, stamp, 300)
+    const ok = (await store.get(key)) === stamp
     console.log(ok ? 'Storage check: OK' : 'Storage check: value did not match')
   } catch (error) {
     console.error('Storage check failed:', error instanceof Error ? error.message : 'unknown error')
