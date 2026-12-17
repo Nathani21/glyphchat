@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { MemoryStore, type KeyValueStore } from './store.ts'
+import { UpstashStore } from './upstash.ts'
 import {
   HEARTBEAT_MS,
   Heartbeat,
@@ -22,6 +24,46 @@ const ALLOWED_ORIGINS = new Set(
 )
 
 const rooms = new RoomRegistry<WebSocket>()
+
+/**
+ * Upstash Redis when its credentials are set (on Render); otherwise memory, for local
+ * development. Unusable credentials fall back to memory, so the relay still starts.
+ */
+function createStore(): KeyValueStore {
+  const url = process.env.UPSTASH_REDIS_REST_URL
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN
+  if (url && token) {
+    try {
+      const upstash = new UpstashStore(url, token)
+      console.log('Storage: Upstash Redis')
+      return upstash
+    } catch (error) {
+      console.error(
+        'Storage: Upstash settings rejected, using memory instead:',
+        error instanceof Error ? error.message : 'unknown error',
+      )
+      return new MemoryStore()
+    }
+  }
+  console.warn('Storage: in memory (no Upstash credentials set; everything is lost on restart)')
+  return new MemoryStore()
+}
+
+const store = createStore()
+
+/** Writes and reads one key. Runs after the relay is listening, has a deadline, and never throws. */
+async function checkStorage(): Promise<void> {
+  try {
+    // A key per run, so two relays starting at once can't read each other's value.
+    const key = `glyphchat:startup:${randomUUID()}`
+    const stamp = new Date().toISOString()
+    await store.set(key, stamp, 300)
+    const ok = (await store.get(key)) === stamp
+    console.log(ok ? 'Storage check: OK' : 'Storage check: value did not match')
+  } catch (error) {
+    console.error('Storage check failed:', error instanceof Error ? error.message : 'unknown error')
+  }
+}
 
 const server = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/plain' })
@@ -114,4 +156,6 @@ wss.on('close', () => clearInterval(beatTimer))
 
 server.listen(PORT, () => {
   console.log(`glyphchat relay listening on port ${PORT}`)
+  // After listening, so a slow or broken store never stops chat from working.
+  void checkStorage()
 })
