@@ -51,6 +51,15 @@ reviews:
       instructions: >-
         Pure logic. Must not import ws or node:http. Every export needs a doc
         comment and tests in server/src/rooms.test.ts.
+    - path: "server/src/store.ts"
+      instructions: >-
+        Pure logic. MemoryStore must behave like Redis for these commands
+        (GET, SET EX, SET NX EX, GETDEL, DEL), including expiry. Tests use an
+        injected clock.
+    - path: "server/src/upstash.ts"
+      instructions: >-
+        Thin adapter only. Credentials come from the environment and must never
+        be logged, committed or sent to clients.
     - path: "server/src/index.ts"
       instructions: >-
         Treat every incoming message, header and URL as untrusted. The server

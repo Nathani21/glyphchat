@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { MemoryStore, type KeyValueStore } from './store.ts'
+import { UpstashStore } from './upstash.ts'
 import {
   HEARTBEAT_MS,
   Heartbeat,
@@ -22,6 +24,29 @@ const ALLOWED_ORIGINS = new Set(
 )
 
 const rooms = new RoomRegistry<WebSocket>()
+
+/** Upstash Redis when its credentials are set (on Render); otherwise memory, for local development. */
+function createStore(): KeyValueStore {
+  const url = process.env.UPSTASH_REDIS_REST_URL
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN
+  if (url && token) {
+    console.log('Storage: Upstash Redis')
+    return new UpstashStore(url, token)
+  }
+  console.warn('Storage: in memory (no Upstash credentials set; everything is lost on restart)')
+  return new MemoryStore()
+}
+
+const store = createStore()
+
+// Startup check: write and read one key. Logs the result and never crashes the relay.
+try {
+  const stamp = new Date().toISOString()
+  await store.set('glyphchat:startup', stamp, 3600)
+  console.log((await store.get('glyphchat:startup')) === stamp ? 'Storage check: OK' : 'Storage check: value did not match')
+} catch (error) {
+  console.error('Storage check failed:', error instanceof Error ? error.message : 'unknown error')
+}
 
 const server = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/plain' })
