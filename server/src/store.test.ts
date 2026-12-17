@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { MemoryStore } from './store.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MAX_TTL_SECONDS, MemoryStore, withTimeout } from './store.ts'
 
 /** A store with a clock the test moves by hand. */
 function storeWithClock() {
@@ -59,8 +59,35 @@ describe('MemoryStore', () => {
     expect(await store.get('k')).toBeNull()
   })
 
-  it.each([0, -1, 1.5, Number.NaN])('refuses an expiry of %s seconds', async (ttl) => {
+  it('accepts the longest allowed expiry', async () => {
+    const { store } = storeWithClock()
+    await store.set('k', 'v', MAX_TTL_SECONDS)
+    expect(await store.get('k')).toBe('v')
+  })
+
+  it.each([0, -1, 1.5, Number.NaN, MAX_TTL_SECONDS + 1, Number.MAX_VALUE])('refuses an expiry of %s seconds', async (ttl) => {
     const { store } = storeWithClock()
     await expect(store.set('k', 'v', ttl)).rejects.toThrow(RangeError)
+  })
+})
+
+
+describe('withTimeout', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('passes the result through when the promise settles in time', async () => {
+    await expect(withTimeout(Promise.resolve('ok'), 1000, 'Test')).resolves.toBe('ok')
+  })
+
+  it('rejects when the promise takes too long', async () => {
+    vi.useFakeTimers()
+    const stalled = new Promise<string>(() => {})
+    const assertion = expect(withTimeout(stalled, 1000, 'Storage check')).rejects.toThrow(
+      'Storage check timed out after 1000 ms',
+    )
+    vi.advanceTimersByTime(1000)
+    await assertion
   })
 })

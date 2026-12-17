@@ -15,11 +15,37 @@ export interface KeyValueStore {
   delete(key: string): Promise<void>
 }
 
-/** Expiry times must be whole, positive seconds (Redis's EX option). */
+/** Longest expiry the relay ever uses: one year. Keeps deadlines finite and within Redis's range. */
+export const MAX_TTL_SECONDS = 365 * 24 * 60 * 60
+
+/** How long one storage request may take before it counts as failed. */
+export const STORE_TIMEOUT_MS = 3000
+
+/** Expiry times must be whole seconds, from 1 up to MAX_TTL_SECONDS (Redis's EX option). */
 export function assertTtl(ttlSeconds: number): void {
-  if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
-    throw new RangeError(`Expiry must be a whole number of seconds above 0, got ${ttlSeconds}.`)
+  if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0 || ttlSeconds > MAX_TTL_SECONDS) {
+    throw new RangeError(`Expiry must be a whole number of seconds from 1 to ${MAX_TTL_SECONDS}, got ${ttlSeconds}.`)
   }
+}
+
+/**
+ * Rejects if `promise` hasn't settled within `ms`, so a stalled network request can't
+ * hang the relay. (The request itself isn't cancelled; its late result is ignored.)
+ */
+export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms} ms`)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
 }
 
 /**
