@@ -3,8 +3,8 @@ import './style.css'
 import { decryptText, deriveRoomId, encodeKey, encryptText, generateKeyBytes, importKey } from './cipher'
 import { checkMessageText, isBigEmoji, prepareMessage, type Message } from './messages'
 import { EMOJI_GROUPS, insertEmoji } from './picker'
-import { parseServerMessage, reconnectDelay } from './protocol'
-import { keyFromHash } from './room'
+import { parseServerMessage, reconnectDelay, type RefusalReason } from './protocol'
+import { TOKEN_PATTERN, inviteFromHash, inviteLink, keyFromHash, makeInviteToken } from './room'
 
 const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || 'ws://localhost:8080'
 
@@ -28,25 +28,64 @@ const pickerToggle = getElement<HTMLButtonElement>('picker-toggle')
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
-/* Room and key */
+/* Room, key and seat */
 
-/** The key from the invite link, or a new one written into the address bar so the link can be shared. */
-function roomKeyBytes(): Uint8Array<ArrayBuffer> {
-  const existing = keyFromHash(location.hash)
-  if (existing) return existing
-  const created = generateKeyBytes()
-  history.replaceState(null, '', `#k=${encodeKey(created)}`)
-  return created
-}
-
-// Opening a different invite link in this tab switches rooms. Registered before
-// any await, so a link change during startup can't be missed.
+// Opening a different link in this tab switches chats. Registered before any await,
+// so a link change during startup can't be missed.
 window.addEventListener('hashchange', () => location.reload())
 
-const keyBytes = roomKeyBytes()
+/** The room from the link, or a brand-new one (its key written into the address bar). */
+function openRoom(): { bytes: Uint8Array<ArrayBuffer>; created: boolean } {
+  const existing = keyFromHash(location.hash)
+  if (existing) return { bytes: existing, created: false }
+  const bytes = generateKeyBytes()
+  history.replaceState(null, '', `#k=${encodeKey(bytes)}`)
+  return { bytes, created: true }
+}
+
+const room = openRoom()
+const keyText = encodeKey(room.bytes)
+// A one-time invite from the link: used on the first join, then removed from the address bar.
+let invite = inviteFromHash(location.hash)
 // The relay only ever sees this id (a hash of the key) and encrypted text, never the key.
-const roomId = await deriveRoomId(keyBytes)
-const roomKey = await importKey(keyBytes)
+const roomId = await deriveRoomId(room.bytes)
+const roomKey = await importKey(room.bytes)
+
+const SEAT_STORAGE_KEY = `glyphchat-seat:${roomId}`
+
+/** This device's seat in this chat, if it has one. Saved data is untrusted, so it's checked. */
+function readSeat(): string | null {
+  try {
+    const saved = localStorage.getItem(SEAT_STORAGE_KEY)
+    return saved !== null && TOKEN_PATTERN.test(saved) ? saved : null
+  } catch {
+    return null
+  }
+}
+
+function saveSeat(value: string): void {
+  try {
+    localStorage.setItem(SEAT_STORAGE_KEY, value)
+  } catch {
+    // Storage blocked: the seat still works until this tab closes.
+  }
+}
+
+// Also kept in memory, so reconnecting works even when storage is blocked.
+let seat = readSeat()
+
+/** Leaves this chat in this tab and starts a brand-new one. */
+function startNewChat(): void {
+  history.replaceState(null, '', location.pathname)
+  location.reload()
+}
+
+const REFUSALS: Record<Exclude<RefusalReason, 'unavailable'>, string> = {
+  'invite-used': 'This invite was already used. Ask for a new one.',
+  'no-room': 'This chat has ended.',
+  'not-invited': 'You need an invite to join this chat.',
+  full: 'This chat is full.',
+}
 
 /* Chat */
 
@@ -109,15 +148,21 @@ async function receive(id: string, envelope: string, sentAt: Date): Promise<void
 }
 
 let socket: WebSocket | null = null
+let joined = false
+// Set when the relay turns us away for good (used invite, ended chat, …): no more reconnecting.
+let stopped = false
 let attempt = 0
 
 function connect(): void {
+  joined = false
   setStatus(attempt === 0 ? 'Searching for signal…' : 'Reconnecting…', 'connecting')
   const ws = new WebSocket(`${RELAY_URL}/?room=${roomId}`)
   socket = ws
 
   ws.addEventListener('open', () => {
     attempt = 0
+    // Prove we belong here: our seat, a one-time invite, or creating the chat we just made.
+    ws.send(JSON.stringify({ type: 'join', seat, invite, create: room.created && seat === null }))
   })
 
   ws.addEventListener('message', (event) => {
@@ -127,6 +172,21 @@ function connect(): void {
     if (message.type === 'message') {
       const { id, envelope, sentAt } = message
       incoming = incoming.then(() => receive(id, envelope, sentAt))
+    } else if (message.type === 'joined') {
+      joined = true
+      seat = message.seat
+      saveSeat(message.seat)
+      if (invite !== null) {
+        // The invite is used up: take it out of the address bar so it isn't passed on.
+        invite = null
+        history.replaceState(null, '', `#k=${keyText}`)
+      }
+    } else if (message.type === 'refused') {
+      // "unavailable" means the relay's storage had a hiccup: the reconnect will try again.
+      if (message.reason === 'unavailable') return
+      stopped = true
+      setStatus(REFUSALS[message.reason], 'offline')
+      share.textContent = 'Start a new chat'
     } else if (message.type === 'presence') {
       setStatus(message.count === 1 ? 'Signal · only you' : `Signal · ${message.count} connected`, 'online')
     } else {
@@ -136,6 +196,8 @@ function connect(): void {
 
   ws.addEventListener('close', () => {
     socket = null
+    joined = false
+    if (stopped) return
     setStatus('Signal lost · retrying', 'offline')
     window.setTimeout(connect, reconnectDelay(attempt))
     attempt += 1
@@ -152,7 +214,7 @@ form.addEventListener('submit', (event) => {
     return
   }
   const ws = socket
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !joined) {
     showError('Not connected yet. Try again in a moment.')
     return
   }
@@ -179,14 +241,29 @@ form.addEventListener('submit', (event) => {
 input.addEventListener('input', clearError)
 
 share.addEventListener('click', async () => {
+  if (stopped) {
+    startNewChat()
+    return
+  }
+  const ws = socket
+  if (!ws || ws.readyState !== WebSocket.OPEN || !joined) {
+    showError('Wait for the signal, then copy an invite.')
+    return
+  }
+  // A new one-person invite every time. It's registered with the relay and copied in
+  // the same click, so it's ready before anyone can open it.
+  const token = makeInviteToken()
+  ws.send(JSON.stringify({ type: 'invite', token }))
+  const link = inviteLink(`${location.origin}${location.pathname}`, keyText, token)
   try {
-    await navigator.clipboard.writeText(location.href)
-    share.textContent = 'Link copied!'
+    await navigator.clipboard.writeText(link)
+    share.textContent = 'Invite copied!'
   } catch {
-    share.textContent = 'Copy the address bar instead'
+    showError("Copying was blocked. Try again.")
+    share.textContent = 'Copy failed'
   }
   window.setTimeout(() => {
-    share.textContent = 'Copy invite link'
+    share.textContent = stopped ? 'Start a new chat' : 'Copy invite link'
   }, 2000)
 })
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_ENVELOPE_LENGTH, parseServerMessage, reconnectDelay } from './protocol'
+import { MAX_ENVELOPE_LENGTH, REFUSAL_REASONS, parseServerMessage, reconnectDelay } from './protocol'
 
 const SENT_AT = '2026-12-05T12:00:00.000Z'
 const ENVELOPE = 'v1.AAECAwQFBgcICQoL.t51OmzV6TJItbx7QVdx4V86tX4nrzyEA'
@@ -26,6 +26,15 @@ describe('parseServerMessage', () => {
     })
   })
 
+  it('reads a joined message with its seat', () => {
+    const seat = 'a'.repeat(22)
+    expect(parseServerMessage(JSON.stringify({ type: 'joined', seat }))).toEqual({ type: 'joined', seat })
+  })
+
+  it.each([...REFUSAL_REASONS])('reads a refusal because of %s', (reason) => {
+    expect(parseServerMessage(JSON.stringify({ type: 'refused', reason }))).toEqual({ type: 'refused', reason })
+  })
+
   it.each([
     { label: 'not JSON', raw: 'hello' },
     { label: 'an array', raw: '[]' },
@@ -45,6 +54,8 @@ describe('parseServerMessage', () => {
     { label: 'a negative presence count', raw: '{"type":"presence","count":-1}' },
     { label: 'a presence count that is a string', raw: '{"type":"presence","count":"2"}' },
     { label: 'an error without text', raw: '{"type":"error"}' },
+    { label: 'a joined message with a bad seat', raw: '{"type":"joined","seat":"short"}' },
+    { label: 'a refusal with an unknown reason', raw: '{"type":"refused","reason":"because"}' },
   ])('ignores $label', ({ raw }) => {
     expect(parseServerMessage(raw)).toBeNull()
   })

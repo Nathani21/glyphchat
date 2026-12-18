@@ -1,10 +1,18 @@
+import { TOKEN_PATTERN } from './room'
+
 /** Longest encrypted message the relay accepts (matches MAX_TEXT_LENGTH in server/src/rooms.ts). */
 export const MAX_ENVELOPE_LENGTH = 4096
+
+/** Why the relay can turn a connection away (matches RefusalReason in server/src/rooms.ts). */
+export const REFUSAL_REASONS = ['invite-used', 'no-room', 'not-invited', 'unavailable', 'full'] as const
+export type RefusalReason = (typeof REFUSAL_REASONS)[number]
 
 /** Everything the relay can send, after checking its shape. */
 export type ServerMessage =
   | { type: 'message'; id: string; envelope: string; sentAt: Date }
   | { type: 'presence'; count: number }
+  | { type: 'joined'; seat: string }
+  | { type: 'refused'; reason: RefusalReason }
   | { type: 'error'; error: string }
 
 /**
@@ -35,6 +43,16 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       const { count } = value
       if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) return null
       return { type: 'presence', count }
+    }
+    case 'joined': {
+      const { seat } = value
+      return typeof seat === 'string' && TOKEN_PATTERN.test(seat) ? { type: 'joined', seat } : null
+    }
+    case 'refused': {
+      const { reason } = value
+      return typeof reason === 'string' && (REFUSAL_REASONS as readonly string[]).includes(reason)
+        ? { type: 'refused', reason: reason as RefusalReason }
+        : null
     }
     case 'error': {
       const { error } = value

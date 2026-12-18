@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { MemoryStore, type KeyValueStore } from './store.ts'
-import { UpstashStore } from './upstash.ts'
+import { RoomAccess, type JoinRequest } from './access.ts'
 import {
   HEARTBEAT_MS,
   Heartbeat,
+  JOIN_TIMEOUT_MS,
   MAX_BUFFERED_BYTES,
   MAX_PAYLOAD_BYTES,
   RATE_LIMIT,
@@ -15,8 +15,11 @@ import {
   isValidRoomId,
   parseClientMessage,
   roomIdFromUrl,
+  type RefusalReason,
   type ServerMessage,
 } from './rooms.ts'
+import { MemoryStore, type KeyValueStore } from './store.ts'
+import { UpstashStore } from './upstash.ts'
 
 const PORT = Number(process.env.PORT ?? 8080)
 const ALLOWED_ORIGINS = new Set(
@@ -50,6 +53,7 @@ function createStore(): KeyValueStore {
 }
 
 const store = createStore()
+const access = new RoomAccess(store, () => randomBytes(16).toString('base64url'))
 
 /** Writes and reads one key. Runs after the relay is listening, has a deadline, and never throws. */
 async function checkStorage(): Promise<void> {
@@ -107,11 +111,32 @@ wss.on('connection', (socket, request) => {
     socket.close(1008, 'Invalid room')
     return
   }
-  if (!rooms.join(roomId, socket)) {
-    socket.close(1013, 'Room is full')
-    return
+
+  // Until this connection has joined (with its seat, an invite, or by creating the room),
+  // a join is the only thing it may send.
+  let joined = false
+  let joining = false
+  const joinTimer = setTimeout(() => {
+    if (!joined) socket.close(1008, 'Join timed out')
+  }, JOIN_TIMEOUT_MS)
+
+  function refuse(reason: RefusalReason): void {
+    send(socket, { type: 'refused', reason })
+    socket.close(1008, 'Refused')
   }
-  broadcastPresence(roomId)
+
+  async function join(joinRequest: JoinRequest): Promise<void> {
+    // Checked before using up an invite, so a full room doesn't waste one.
+    if (rooms.isFull(roomId)) return refuse('full')
+    const outcome = await access.join(roomId, joinRequest)
+    if (socket.readyState !== socket.OPEN) return
+    if (!outcome.ok) return refuse(outcome.reason)
+    if (!rooms.join(roomId, socket)) return refuse('full')
+    joined = true
+    clearTimeout(joinTimer)
+    send(socket, { type: 'joined', seat: outcome.seat })
+    broadcastPresence(roomId)
+  }
 
   const allow = createRateLimiter(RATE_LIMIT, RATE_WINDOW_MS)
 
@@ -129,16 +154,42 @@ wss.on('connection', (socket, request) => {
       send(socket, { type: 'error', error: result.error })
       return
     }
-    const message: ServerMessage = {
+    const message = result.message
+
+    if (message.type === 'join') {
+      if (joined || joining) return
+      joining = true
+      void join(message).finally(() => {
+        joining = false
+      })
+      return
+    }
+    if (!joined) {
+      send(socket, { type: 'error', error: 'Join the chat first.' })
+      return
+    }
+
+    if (message.type === 'invite') {
+      void access.addInvite(roomId, message.token).then((added) => {
+        if (!added) send(socket, { type: 'error', error: "That invite couldn't be saved. Copy a new one." })
+      })
+      return
+    }
+
+    const outgoing: ServerMessage = {
       type: 'message',
       id: randomUUID(),
-      text: result.text,
+      text: message.text,
       sentAt: new Date().toISOString(),
     }
-    for (const peer of rooms.others(roomId, socket)) send(peer, message)
+    for (const peer of rooms.others(roomId, socket)) send(peer, outgoing)
+    // Every message keeps the chat open for another week.
+    void access.touch(roomId)
   })
 
   socket.on('close', () => {
+    clearTimeout(joinTimer)
+    if (!joined) return
     rooms.leave(roomId, socket)
     broadcastPresence(roomId)
   })

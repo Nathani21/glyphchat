@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { encodeKey, generateKeyBytes } from './cipher'
-import { keyFromHash } from './room'
+import { TOKEN_PATTERN, inviteFromHash, inviteLink, keyFromHash, makeInviteToken } from './room'
 
 describe('keyFromHash', () => {
   it('reads the key from an invite link', () => {
@@ -28,5 +28,39 @@ describe('keyFromHash', () => {
     { label: 'plain text mixed with emoji', hash: '#k=hello\u{1F600}' },
   ])('returns null for $label', ({ hash }) => {
     expect(keyFromHash(hash)).toBeNull()
+  })
+})
+
+
+describe('inviteFromHash', () => {
+  it('reads the invite from an invite link', () => {
+    const token = 'a'.repeat(22)
+    expect(inviteFromHash(`#k=abc&i=${token}`)).toBe(token)
+  })
+
+  it.each([
+    { label: 'no invite', hash: '#k=abc' },
+    { label: 'an invite that is too short', hash: '#k=abc&i=short' },
+    { label: 'an invite with a space', hash: `#i=${'a'.repeat(21)}%20` },
+  ])('returns null for $label', ({ hash }) => {
+    expect(inviteFromHash(hash)).toBeNull()
+  })
+})
+
+describe('makeInviteToken', () => {
+  it('makes a 22-character token, different every time', () => {
+    const first = makeInviteToken()
+    expect(first).toMatch(TOKEN_PATTERN)
+    expect(makeInviteToken()).not.toBe(first)
+  })
+})
+
+describe('inviteLink', () => {
+  it('builds a link that gives back the same key and invite', () => {
+    const bytes = generateKeyBytes()
+    const token = makeInviteToken()
+    const hash = new URL(inviteLink('https://glyphchat-nathani.vercel.app/', encodeKey(bytes), token)).hash
+    expect(keyFromHash(hash)).toEqual(bytes)
+    expect(inviteFromHash(hash)).toBe(token)
   })
 })
