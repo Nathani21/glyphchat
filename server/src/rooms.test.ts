@@ -74,22 +74,23 @@ describe('parseClientMessage: joining and invites', () => {
   })
 
   it('accepts a join with an invite', () => {
-    expect(parseClientMessage(JSON.stringify({ type: 'join', seat: null, invite: INVITE }))).toEqual({
+    expect(parseClientMessage(JSON.stringify({ type: 'join', seat: SEAT, invite: INVITE }))).toEqual({
       ok: true,
-      message: { type: 'join', seat: null, invite: INVITE, create: false },
+      message: { type: 'join', seat: SEAT, invite: INVITE, create: false },
     })
   })
 
   it('accepts a request to create the room', () => {
-    expect(parseClientMessage(JSON.stringify({ type: 'join', create: true }))).toEqual({
+    expect(parseClientMessage(JSON.stringify({ type: 'join', seat: SEAT, create: true }))).toEqual({
       ok: true,
-      message: { type: 'join', seat: null, invite: null, create: true },
+      message: { type: 'join', seat: SEAT, invite: null, create: true },
     })
   })
 
   it.each([
     { label: 'a seat that is not a token', raw: JSON.stringify({ type: 'join', seat: 'short' }) },
-    { label: 'create that is not true or false', raw: JSON.stringify({ type: 'join', create: 'yes' }) },
+    { label: 'create that is not true or false', raw: JSON.stringify({ type: 'join', seat: SEAT, create: 'yes' }) },
+    { label: 'no seat', raw: JSON.stringify({ type: 'join', invite: INVITE }) },
   ])('rejects a join with $label', ({ raw }) => {
     expect(parseClientMessage(raw)).toEqual({ ok: false, error: 'Bad join request.' })
   })
@@ -149,6 +150,16 @@ describe('RoomRegistry', () => {
     expect(rooms.isFull('room1')).toBe(false)
     rooms.join('room1', 'bo')
     expect(rooms.isFull('room1')).toBe(true)
+  })
+
+  it('counts a held place as taken until it is released', () => {
+    const rooms = new RoomRegistry<string>(2)
+    rooms.join('room1', 'ada')
+    expect(rooms.reserve('room1')).toBe(true)
+    expect(rooms.isFull('room1')).toBe(true)
+    expect(rooms.reserve('room1')).toBe(false)
+    rooms.release('room1')
+    expect(rooms.isFull('room1')).toBe(false)
   })
 
   it('forgets a room once everyone has left', () => {

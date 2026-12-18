@@ -35,14 +35,15 @@ export type RefusalReason = 'invite-used' | 'no-room' | 'not-invited' | 'unavail
 /** Everything a browser can send, after checking. */
 export type ClientMessage =
   | { type: 'send'; text: string }
-  | { type: 'join'; seat: string | null; invite: string | null; create: boolean }
+  | { type: 'join'; seat: string; invite: string | null; create: boolean }
   | { type: 'invite'; token: string }
 
 /** Everything the server can send to a browser. */
 export type ServerMessage =
   | { type: 'message'; id: string; text: string; sentAt: string }
   | { type: 'presence'; count: number }
-  | { type: 'joined'; seat: string }
+  | { type: 'joined' }
+  | { type: 'invited'; token: string }
   | { type: 'refused'; reason: RefusalReason }
   | { type: 'error'; error: string }
 
@@ -93,10 +94,10 @@ export function parseClientMessage(raw: string): ParseResult {
       return { ok: true, message: { type: 'send', text } }
     }
     case 'join': {
-      const seat = optionalToken(value.seat)
+      const { seat } = value
       const invite = optionalToken(value.invite)
       const create = value.create ?? false
-      if (seat === undefined || invite === undefined || typeof create !== 'boolean') {
+      if (typeof seat !== 'string' || !TOKEN_PATTERN.test(seat) || invite === undefined || typeof create !== 'boolean') {
         return { ok: false, error: 'Bad join request.' }
       }
       return { ok: true, message: { type: 'join', seat, invite, create } }
@@ -163,9 +164,25 @@ export class RoomRegistry<T> {
     return this.members(roomId).filter((other) => other !== member)
   }
 
-  /** True when nobody else can join right now. */
+  readonly #reserved = new Map<string, number>()
+
+  /** True when nobody else can join right now (places held by reserve() count as taken). */
   isFull(roomId: string): boolean {
-    return this.size(roomId) >= this.#maxPerRoom
+    return this.size(roomId) + (this.#reserved.get(roomId) ?? 0) >= this.#maxPerRoom
+  }
+
+  /** Holds a place while a join is checked, so two joins can't both take the last one. False if full. */
+  reserve(roomId: string): boolean {
+    if (this.isFull(roomId)) return false
+    this.#reserved.set(roomId, (this.#reserved.get(roomId) ?? 0) + 1)
+    return true
+  }
+
+  /** Gives back a place held by reserve(). */
+  release(roomId: string): void {
+    const left = (this.#reserved.get(roomId) ?? 0) - 1
+    if (left > 0) this.#reserved.set(roomId, left)
+    else this.#reserved.delete(roomId)
   }
 
   /** How many people are in the room. */

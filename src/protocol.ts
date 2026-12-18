@@ -11,7 +11,8 @@ export type RefusalReason = (typeof REFUSAL_REASONS)[number]
 export type ServerMessage =
   | { type: 'message'; id: string; envelope: string; sentAt: Date }
   | { type: 'presence'; count: number }
-  | { type: 'joined'; seat: string }
+  | { type: 'joined' }
+  | { type: 'invited'; token: string }
   | { type: 'refused'; reason: RefusalReason }
   | { type: 'error'; error: string }
 
@@ -44,9 +45,11 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) return null
       return { type: 'presence', count }
     }
-    case 'joined': {
-      const { seat } = value
-      return typeof seat === 'string' && TOKEN_PATTERN.test(seat) ? { type: 'joined', seat } : null
+    case 'joined':
+      return { type: 'joined' }
+    case 'invited': {
+      const { token } = value
+      return typeof token === 'string' && TOKEN_PATTERN.test(token) ? { type: 'invited', token } : null
     }
     case 'refused': {
       const { reason } = value

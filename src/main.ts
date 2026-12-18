@@ -4,7 +4,7 @@ import { decryptText, deriveRoomId, encodeKey, encryptText, generateKeyBytes, im
 import { checkMessageText, isBigEmoji, prepareMessage, type Message } from './messages'
 import { EMOJI_GROUPS, insertEmoji } from './picker'
 import { parseServerMessage, reconnectDelay, type RefusalReason } from './protocol'
-import { TOKEN_PATTERN, inviteFromHash, inviteLink, keyFromHash, makeInviteToken } from './room'
+import { TOKEN_PATTERN, inviteFromHash, inviteLink, keyFromHash, makeToken } from './room'
 
 const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || 'ws://localhost:8080'
 
@@ -25,6 +25,10 @@ const status = getElement<HTMLParagraphElement>('status')
 const share = getElement<HTMLButtonElement>('share')
 const picker = getElement<HTMLDivElement>('picker')
 const pickerToggle = getElement<HTMLButtonElement>('picker-toggle')
+const invitePanel = getElement<HTMLDivElement>('invite-panel')
+const inviteField = getElement<HTMLInputElement>('invite-link')
+const inviteCopy = getElement<HTMLButtonElement>('invite-copy')
+const inviteDone = getElement<HTMLButtonElement>('invite-done')
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
@@ -71,8 +75,10 @@ function saveSeat(value: string): void {
   }
 }
 
-// Also kept in memory, so reconnecting works even when storage is blocked.
-let seat = readSeat()
+// This device's seat token: made once and saved *before* joining, so if an answer gets
+// lost, the retry uses the same seat and finds it already there.
+const seat = readSeat() ?? makeToken()
+saveSeat(seat)
 
 /** Leaves this chat in this tab and starts a brand-new one. */
 function startNewChat(): void {
@@ -162,7 +168,7 @@ function connect(): void {
   ws.addEventListener('open', () => {
     attempt = 0
     // Prove we belong here: our seat, a one-time invite, or creating the chat we just made.
-    ws.send(JSON.stringify({ type: 'join', seat, invite, create: room.created && seat === null }))
+    ws.send(JSON.stringify({ type: 'join', seat, invite, create: room.created }))
   })
 
   ws.addEventListener('message', (event) => {
@@ -172,10 +178,10 @@ function connect(): void {
     if (message.type === 'message') {
       const { id, envelope, sentAt } = message
       incoming = incoming.then(() => receive(id, envelope, sentAt))
+    } else if (message.type === 'invited') {
+      if (message.token === pendingInvite) showInvite(message.token)
     } else if (message.type === 'joined') {
       joined = true
-      seat = message.seat
-      saveSeat(message.seat)
       if (invite !== null) {
         // The invite is used up: take it out of the address bar so it isn't passed on.
         invite = null
@@ -187,10 +193,12 @@ function connect(): void {
       stopped = true
       setStatus(REFUSALS[message.reason], 'offline')
       share.textContent = 'Start a new chat'
+      invitePanel.hidden = true
     } else if (message.type === 'presence') {
       setStatus(message.count === 1 ? 'Signal · only you' : `Signal · ${message.count} connected`, 'online')
     } else {
       showError(message.error)
+      resetShare()
     }
   })
 
@@ -240,31 +248,64 @@ form.addEventListener('submit', (event) => {
 
 input.addEventListener('input', clearError)
 
-share.addEventListener('click', async () => {
+// The invite we've asked the relay to save, waiting for its confirmation.
+let pendingInvite: string | null = null
+
+function resetShare(): void {
+  pendingInvite = null
+  share.disabled = false
+  share.textContent = stopped ? 'Start a new chat' : 'New invite'
+}
+
+/** Shows a saved invite in a box the person can copy from, even if the clipboard is blocked. */
+function showInvite(token: string): void {
+  inviteField.value = inviteLink(`${location.origin}${location.pathname}`, keyText, token)
+  invitePanel.hidden = false
+  inviteCopy.textContent = 'Copy'
+  resetShare()
+  inviteField.focus()
+  inviteField.select()
+}
+
+share.addEventListener('click', () => {
   if (stopped) {
     startNewChat()
     return
   }
   const ws = socket
   if (!ws || ws.readyState !== WebSocket.OPEN || !joined) {
-    showError('Wait for the signal, then copy an invite.')
+    showError('Wait for the signal, then make an invite.')
     return
   }
-  // A new one-person invite every time. It's registered with the relay and copied in
-  // the same click, so it's ready before anyone can open it.
-  const token = makeInviteToken()
+  // A new one-person invite. The link is shown only after the relay confirms it's saved.
+  const token = makeToken()
+  pendingInvite = token
+  share.disabled = true
+  share.textContent = 'Making invite…'
   ws.send(JSON.stringify({ type: 'invite', token }))
-  const link = inviteLink(`${location.origin}${location.pathname}`, keyText, token)
-  try {
-    await navigator.clipboard.writeText(link)
-    share.textContent = 'Invite copied!'
-  } catch {
-    showError("Copying was blocked. Try again.")
-    share.textContent = 'Copy failed'
-  }
   window.setTimeout(() => {
-    share.textContent = stopped ? 'Start a new chat' : 'Copy invite link'
-  }, 2000)
+    if (pendingInvite === token) {
+      showError("The invite wasn't confirmed. Try again.")
+      resetShare()
+    }
+  }, 5000)
+})
+
+inviteCopy.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(inviteField.value)
+    inviteCopy.textContent = 'Copied!'
+  } catch {
+    // Clipboard blocked: the link is selected, ready to copy by hand.
+    inviteField.focus()
+    inviteField.select()
+    inviteCopy.textContent = 'Select & copy'
+  }
+})
+
+inviteDone.addEventListener('click', () => {
+  invitePanel.hidden = true
+  inviteField.value = ''
 })
 
 /* Emoji picker */

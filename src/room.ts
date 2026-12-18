@@ -9,8 +9,8 @@ export function inviteFromHash(hash: string): string | null {
   return token !== null && TOKEN_PATTERN.test(token) ? token : null
 }
 
-/** A new random invite token. */
-export function makeInviteToken(): string {
+/** A new random token, for invites and for this device's seat. */
+export function makeToken(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(16)))
 }
 

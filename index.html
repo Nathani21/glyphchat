@@ -26,9 +26,17 @@
         </div>
         <div class="room">
           <p id="status" class="status" role="status" data-state="connecting">Searching for signal…</p>
-          <button id="share" class="pill" type="button">Copy invite link</button>
+          <button id="share" class="pill" type="button">New invite</button>
         </div>
       </header>
+      <div id="invite-panel" class="invite-panel" hidden>
+        <label for="invite-link" class="invite-label">Invite for one person · works once</label>
+        <div class="invite-row">
+          <input id="invite-link" class="invite-link" type="text" readonly />
+          <button id="invite-copy" class="pill" type="button">Copy</button>
+          <button id="invite-done" class="pill" type="button">Done</button>
+        </div>
+      </div>
       <main class="chat">
         <ul id="messages" class="messages"></ul>
         <div id="empty" class="empty">
@@ -40,7 +48,8 @@
             <circle class="logo-eye" cx="108" cy="76" r="7" />
           </svg>
           <p class="empty-title">No signal yet</p>
-          <p class="empty-hint">Copy an invite link for each person. Each link works once.</p>
+          <p class="empty-hint">Make a new invite for each person. Each one works once.</p>
+      </div>
         </div>
       </main>
       <div id="picker" class="picker" role="group" aria-label="Emoji picker" hidden></div>

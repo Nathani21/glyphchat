@@ -9,8 +9,11 @@ export const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60
 /** A seat lasts this long after its last use. */
 export const SEAT_TTL_SECONDS = 30 * 24 * 60 * 60
 
-export type JoinRequest = { seat: string | null; invite: string | null; create: boolean }
-export type JoinResult = { ok: true; seat: string } | { ok: false; reason: RefusalReason }
+/** The seat token is made by the device and saved there before joining, so retries reuse it. */
+export type JoinRequest = { seat: string; invite: string | null; create: boolean }
+export type JoinResult = { ok: true } | { ok: false; reason: RefusalReason }
+/** 'unknown' means storage couldn't be asked. */
+export type RoomState = 'open' | 'ended' | 'unknown'
 
 /** Keys hold a hash of each token, so someone reading the database still can't join. */
 export function hashToken(token: string): string {
@@ -22,41 +25,41 @@ const seatKey = (roomId: string, seat: string) => `seat:${roomId}:${hashToken(se
 const inviteKey = (roomId: string, invite: string) => `invite:${roomId}:${hashToken(invite)}`
 
 /**
- * Who may join which room. A connection gets in with its own seat, a one-time invite,
- * or by creating a new room; each way in gives (or renews) a seat. Storage failures
- * become "unavailable", never exceptions. New seat tokens come from `newToken`, so
- * tests can be exact.
+ * Who may join which room. A device gets in with a seat it already has, by swapping a
+ * one-time invite for its seat, or by creating a new room with its seat. Each swap or
+ * creation is one atomic storage step, and a retry with the same seat finds it already
+ * there, so a lost answer or dropped connection never loses an invite. Storage failures
+ * become "unavailable", never exceptions.
  */
 export class RoomAccess {
   readonly #store: KeyValueStore
-  readonly #newToken: () => string
 
-  constructor(store: KeyValueStore, newToken: () => string) {
+  constructor(store: KeyValueStore) {
     this.#store = store
-    this.#newToken = newToken
   }
 
-  async join(roomId: string, request: JoinRequest): Promise<JoinResult> {
+  async join(roomId: string, { seat, invite, create }: JoinRequest): Promise<JoinResult> {
     try {
-      if (request.seat !== null && (await this.#store.get(seatKey(roomId, request.seat))) !== null) {
+      const mySeat = seatKey(roomId, seat)
+      // Already seated, including a retry whose first answer was lost.
+      if ((await this.#store.get(mySeat)) !== null) {
         if (!(await this.#roomExists(roomId))) return { ok: false, reason: 'no-room' }
-        await this.#store.set(seatKey(roomId, request.seat), '1', SEAT_TTL_SECONDS)
-        return { ok: true, seat: request.seat }
+        await this.#store.expire(mySeat, SEAT_TTL_SECONDS)
+        return { ok: true }
       }
-      if (request.invite !== null) {
+      if (invite !== null) {
         if (!(await this.#roomExists(roomId))) return { ok: false, reason: 'no-room' }
-        // GETDEL is atomic: if two people open the same link at once, only one gets in.
-        if ((await this.#store.getAndDelete(inviteKey(roomId, request.invite))) === null) {
-          return { ok: false, reason: 'invite-used' }
-        }
-        return { ok: true, seat: await this.#giveSeat(roomId) }
+        // One atomic step: the invite disappears and the seat appears, or neither happens.
+        const swapped = await this.#store.transfer(inviteKey(roomId, invite), mySeat, '1', SEAT_TTL_SECONDS)
+        return swapped ? { ok: true } : { ok: false, reason: 'invite-used' }
       }
-      if (request.create) {
-        // Only works for a room that doesn't exist yet; joining an existing room needs an invite.
-        if (!(await this.#store.setIfAbsent(roomKey(roomId), 'open', ROOM_TTL_SECONDS))) {
-          return { ok: false, reason: 'not-invited' }
-        }
-        return { ok: true, seat: await this.#giveSeat(roomId) }
+      if (create) {
+        // One atomic step: a brand-new room together with its first seat. An existing room needs an invite.
+        const created = await this.#store.setPairIfAbsent(
+          { key: roomKey(roomId), value: 'open', ttlSeconds: ROOM_TTL_SECONDS },
+          { key: mySeat, value: '1', ttlSeconds: SEAT_TTL_SECONDS },
+        )
+        return created ? { ok: true } : { ok: false, reason: 'not-invited' }
       }
       return { ok: false, reason: 'not-invited' }
     } catch {
@@ -73,22 +76,19 @@ export class RoomAccess {
     }
   }
 
-  /** Keeps the room open for another ROOM_TTL_SECONDS. Called on every message. */
-  async touch(roomId: string): Promise<void> {
+  /**
+   * Pushes an open room's deadline back by ROOM_TTL_SECONDS and says whether it's still open.
+   * Uses EXPIRE, which never recreates a room that has already ended.
+   */
+  async touch(roomId: string): Promise<RoomState> {
     try {
-      await this.#store.set(roomKey(roomId), 'open', ROOM_TTL_SECONDS)
+      return (await this.#store.expire(roomKey(roomId), ROOM_TTL_SECONDS)) ? 'open' : 'ended'
     } catch {
-      // Not fatal: the room just keeps its earlier deadline.
+      return 'unknown'
     }
   }
 
   async #roomExists(roomId: string): Promise<boolean> {
     return (await this.#store.get(roomKey(roomId))) !== null
-  }
-
-  async #giveSeat(roomId: string): Promise<string> {
-    const seat = this.#newToken()
-    await this.#store.set(seatKey(roomId, seat), '1', SEAT_TTL_SECONDS)
-    return seat
   }
 }

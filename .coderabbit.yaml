@@ -62,9 +62,11 @@ reviews:
         be logged, committed or sent to clients.
     - path: "server/src/access.ts"
       instructions: >-
-        Security-critical. Invites must work exactly once (atomic GETDEL); only
-        hashes of seat and invite tokens may be stored; storage errors must
-        become "unavailable", never exceptions. Tests use MemoryStore with a clock.
+        Security-critical. Invites must work exactly once, swapped for a seat in
+        one atomic step (transfer); rooms are created with their first seat in
+        one step (setPairIfAbsent); a retry with the same seat must succeed;
+        touch must never recreate an ended room (EXPIRE). Only hashes of tokens
+        are stored. Storage errors become "unavailable", never exceptions.
     - path: "server/src/index.ts"
       instructions: >-
         Treat every incoming message, header and URL as untrusted. The server

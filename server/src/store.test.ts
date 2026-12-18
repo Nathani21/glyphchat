@@ -91,3 +91,48 @@ describe('withTimeout', () => {
     await assertion
   })
 })
+
+
+describe('MemoryStore atomic steps', () => {
+  it('expire renews a key that exists', async () => {
+    const { store, advance } = storeWithClock()
+    await store.set('k', 'v', 10)
+    advance(5)
+    expect(await store.expire('k', 10)).toBe(true)
+    advance(9)
+    expect(await store.get('k')).toBe('v')
+  })
+
+  it('expire never creates a missing key', async () => {
+    const { store } = storeWithClock()
+    expect(await store.expire('k', 10)).toBe(false)
+    expect(await store.get('k')).toBeNull()
+  })
+
+  it('transfer swaps one key for another exactly once', async () => {
+    const { store } = storeWithClock()
+    await store.set('invite', '1', 60)
+    expect(await store.transfer('invite', 'seat', '1', 60)).toBe(true)
+    expect(await store.get('invite')).toBeNull()
+    expect(await store.get('seat')).toBe('1')
+    expect(await store.transfer('invite', 'seat2', '1', 60)).toBe(false)
+    expect(await store.get('seat2')).toBeNull()
+  })
+
+  it('setPairIfAbsent stores both keys the first time only', async () => {
+    const { store } = storeWithClock()
+    const room = { key: 'room', value: 'open', ttlSeconds: 60 }
+    expect(await store.setPairIfAbsent(room, { key: 'seat1', value: '1', ttlSeconds: 60 })).toBe(true)
+    expect(await store.get('seat1')).toBe('1')
+    expect(await store.setPairIfAbsent(room, { key: 'seat2', value: '1', ttlSeconds: 60 })).toBe(false)
+    expect(await store.get('seat2')).toBeNull()
+  })
+
+  it('refuses bad expiry times in the atomic steps too', async () => {
+    const { store } = storeWithClock()
+    await expect(store.transfer('a', 'b', '1', 0)).rejects.toThrow(RangeError)
+    await expect(
+      store.setPairIfAbsent({ key: 'a', value: '1', ttlSeconds: 60 }, { key: 'b', value: '1', ttlSeconds: -1 }),
+    ).rejects.toThrow(RangeError)
+  })
+})

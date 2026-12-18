@@ -172,6 +172,48 @@ body::after {
   box-shadow: var(--pop);
 }
 
+/* Invite panel: shows a new invite link once the relay has saved it. */
+
+.invite-panel {
+  padding: 12px 20px;
+  border-bottom: 2px solid var(--ink);
+  background: var(--lcd-dark);
+}
+
+.invite-panel[hidden] {
+  display: none;
+}
+
+.invite-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 16px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.invite-row {
+  display: flex;
+  gap: 8px;
+}
+
+.invite-link {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  background: var(--lcd);
+  border: 2px solid var(--ink);
+  border-radius: 0;
+}
+
+.invite-link:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 /* Messages */
 
 .chat {

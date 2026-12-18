@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { RoomAccess, type JoinRequest } from './access.ts'
+import { RoomAccess, type JoinRequest, type JoinResult } from './access.ts'
 import {
   HEARTBEAT_MS,
   Heartbeat,
@@ -53,7 +53,7 @@ function createStore(): KeyValueStore {
 }
 
 const store = createStore()
-const access = new RoomAccess(store, () => randomBytes(16).toString('base64url'))
+const access = new RoomAccess(store)
 
 /** Writes and reads one key. Runs after the relay is listening, has a deadline, and never throws. */
 async function checkStorage(): Promise<void> {
@@ -84,6 +84,14 @@ function send(socket: WebSocket, message: ServerMessage): void {
     return
   }
   socket.send(JSON.stringify(message))
+}
+
+/** Tells everyone in a chat that has ended, and disconnects them. */
+function endRoom(roomId: string): void {
+  for (const member of rooms.members(roomId)) {
+    send(member, { type: 'refused', reason: 'no-room' })
+    member.close(1008, 'Chat ended')
+  }
 }
 
 function broadcastPresence(roomId: string): void {
@@ -126,19 +134,27 @@ wss.on('connection', (socket, request) => {
   }
 
   async function join(joinRequest: JoinRequest): Promise<void> {
-    // Checked before using up an invite, so a full room doesn't waste one.
-    if (rooms.isFull(roomId)) return refuse('full')
-    const outcome = await access.join(roomId, joinRequest)
+    // Hold a place while storage is checked, so two joins can't both take the last one.
+    if (!rooms.reserve(roomId)) return refuse('full')
+    let outcome: JoinResult
+    try {
+      outcome = await access.join(roomId, joinRequest)
+    } finally {
+      rooms.release(roomId)
+    }
+    // If the connection dropped meanwhile, its seat is already stored: the reconnect gets in with it.
     if (socket.readyState !== socket.OPEN) return
     if (!outcome.ok) return refuse(outcome.reason)
     if (!rooms.join(roomId, socket)) return refuse('full')
     joined = true
     clearTimeout(joinTimer)
-    send(socket, { type: 'joined', seat: outcome.seat })
+    send(socket, { type: 'joined' })
     broadcastPresence(roomId)
   }
 
   const allow = createRateLimiter(RATE_LIMIT, RATE_WINDOW_MS)
+  // This sender's messages, one at a time, so they stay in order while the chat is checked.
+  let relaying: Promise<void> = Promise.resolve()
 
   socket.on('message', (data, isBinary) => {
     if (isBinary) {
@@ -170,21 +186,23 @@ wss.on('connection', (socket, request) => {
     }
 
     if (message.type === 'invite') {
-      void access.addInvite(roomId, message.token).then((added) => {
-        if (!added) send(socket, { type: 'error', error: "That invite couldn't be saved. Copy a new one." })
+      const { token } = message
+      // Confirmed only once it's saved, so the link is never shown before it works.
+      void access.addInvite(roomId, token).then((added) => {
+        send(socket, added ? { type: 'invited', token } : { type: 'error', error: "That invite couldn't be made. Try again." })
       })
       return
     }
 
-    const outgoing: ServerMessage = {
-      type: 'message',
-      id: randomUUID(),
-      text: message.text,
-      sentAt: new Date().toISOString(),
-    }
-    for (const peer of rooms.others(roomId, socket)) send(peer, outgoing)
-    // Every message keeps the chat open for another week.
-    void access.touch(roomId)
+    const { text } = message
+    relaying = relaying.then(async () => {
+      // Pushes the chat's deadline back, and finds out first whether it has already ended.
+      const state = await access.touch(roomId)
+      if (state === 'ended') return endRoom(roomId)
+      // 'unknown' means storage didn't answer: deliver anyway rather than silently drop the message.
+      const outgoing: ServerMessage = { type: 'message', id: randomUUID(), text, sentAt: new Date().toISOString() }
+      for (const peer of rooms.others(roomId, socket)) send(peer, outgoing)
+    })
   })
 
   socket.on('close', () => {

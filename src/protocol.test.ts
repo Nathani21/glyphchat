@@ -26,9 +26,13 @@ describe('parseServerMessage', () => {
     })
   })
 
-  it('reads a joined message with its seat', () => {
-    const seat = 'a'.repeat(22)
-    expect(parseServerMessage(JSON.stringify({ type: 'joined', seat }))).toEqual({ type: 'joined', seat })
+  it('reads a joined message', () => {
+    expect(parseServerMessage('{"type":"joined"}')).toEqual({ type: 'joined' })
+  })
+
+  it('reads an invite confirmation', () => {
+    const token = 'a'.repeat(22)
+    expect(parseServerMessage(JSON.stringify({ type: 'invited', token }))).toEqual({ type: 'invited', token })
   })
 
   it.each([...REFUSAL_REASONS])('reads a refusal because of %s', (reason) => {
@@ -54,7 +58,7 @@ describe('parseServerMessage', () => {
     { label: 'a negative presence count', raw: '{"type":"presence","count":-1}' },
     { label: 'a presence count that is a string', raw: '{"type":"presence","count":"2"}' },
     { label: 'an error without text', raw: '{"type":"error"}' },
-    { label: 'a joined message with a bad seat', raw: '{"type":"joined","seat":"short"}' },
+    { label: 'an invite confirmation with a bad token', raw: '{"type":"invited","token":"short"}' },
     { label: 'a refusal with an unknown reason', raw: '{"type":"refused","reason":"because"}' },
   ])('ignores $label', ({ raw }) => {
     expect(parseServerMessage(raw)).toBeNull()

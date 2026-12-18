@@ -4,111 +4,123 @@ import { MemoryStore, type KeyValueStore } from './store.ts'
 
 const ROOM = 'a1b2c3d4e5f6a7b8c9d0'
 const OTHER_ROOM = 'ffffffffffffffffffff'
-const INVITE = 'invite-token-000000000'
-const FAKE_SEAT = 'fake-seat-000000000000'
-const NOBODY = { seat: null, invite: null, create: false }
+const INVITE = 'invite'.padEnd(22, '0')
+const ALICE = 'alice'.padEnd(22, '0')
+const BOB = 'bob'.padEnd(22, '0')
+const CAROL = 'carol'.padEnd(22, '0')
+
+const creating = (seat: string) => ({ seat, invite: null, create: true })
+const seated = (seat: string) => ({ seat, invite: null, create: false })
+const invited = (seat: string, invite: string) => ({ seat, invite, create: false })
 
 function setup() {
   let now = 1_000_000
-  let count = 0
-  const store = new MemoryStore(() => now)
-  const access = new RoomAccess(store, () => `seat-${String(++count).padStart(17, '0')}`)
+  const access = new RoomAccess(new MemoryStore(() => now))
   return { access, advance: (seconds: number) => (now += seconds * 1000) }
 }
 
-async function createRoom(access: RoomAccess, roomId = ROOM): Promise<string> {
-  const result = await access.join(roomId, { ...NOBODY, create: true })
-  if (!result.ok) throw new Error(`could not create room: ${result.reason}`)
-  return result.seat
-}
-
 describe('RoomAccess', () => {
-  it('gives a seat to whoever creates a new room', async () => {
+  it('lets the creator of a new room in', async () => {
     const { access } = setup()
-    expect(await access.join(ROOM, { ...NOBODY, create: true })).toEqual({
-      ok: true,
-      seat: expect.stringMatching(/^seat-/),
-    })
+    expect(await access.join(ROOM, creating(ALICE))).toEqual({ ok: true })
   })
 
   it('refuses to "create" a room that already exists', async () => {
     const { access } = setup()
-    await createRoom(access)
-    expect(await access.join(ROOM, { ...NOBODY, create: true })).toEqual({ ok: false, reason: 'not-invited' })
+    await access.join(ROOM, creating(ALICE))
+    expect(await access.join(ROOM, creating(BOB))).toEqual({ ok: false, reason: 'not-invited' })
+  })
+
+  it('lets the creator retry when the first answer was lost', async () => {
+    const { access } = setup()
+    await access.join(ROOM, creating(ALICE))
+    expect(await access.join(ROOM, creating(ALICE))).toEqual({ ok: true })
   })
 
   it('lets a seat back in', async () => {
     const { access } = setup()
-    const seat = await createRoom(access)
-    expect(await access.join(ROOM, { ...NOBODY, seat })).toEqual({ ok: true, seat })
+    await access.join(ROOM, creating(ALICE))
+    expect(await access.join(ROOM, seated(ALICE))).toEqual({ ok: true })
   })
 
-  it('refuses someone with no seat and no invite', async () => {
+  it('refuses a seat it has never seen', async () => {
     const { access } = setup()
-    await createRoom(access)
-    expect(await access.join(ROOM, NOBODY)).toEqual({ ok: false, reason: 'not-invited' })
-  })
-
-  it('refuses a made-up seat', async () => {
-    const { access } = setup()
-    await createRoom(access)
-    expect(await access.join(ROOM, { ...NOBODY, seat: FAKE_SEAT })).toEqual({ ok: false, reason: 'not-invited' })
+    await access.join(ROOM, creating(ALICE))
+    expect(await access.join(ROOM, seated(BOB))).toEqual({ ok: false, reason: 'not-invited' })
   })
 
   it('lets an invite in exactly once', async () => {
     const { access } = setup()
-    await createRoom(access)
-    expect(await access.addInvite(ROOM, INVITE)).toBe(true)
-    expect((await access.join(ROOM, { ...NOBODY, invite: INVITE })).ok).toBe(true)
-    expect(await access.join(ROOM, { ...NOBODY, invite: INVITE })).toEqual({ ok: false, reason: 'invite-used' })
+    await access.join(ROOM, creating(ALICE))
+    await access.addInvite(ROOM, INVITE)
+    expect(await access.join(ROOM, invited(BOB, INVITE))).toEqual({ ok: true })
+    expect(await access.join(ROOM, invited(CAROL, INVITE))).toEqual({ ok: false, reason: 'invite-used' })
+  })
+
+  it('lets an invited person retry when the first answer was lost', async () => {
+    const { access } = setup()
+    await access.join(ROOM, creating(ALICE))
+    await access.addInvite(ROOM, INVITE)
+    await access.join(ROOM, invited(BOB, INVITE))
+    expect(await access.join(ROOM, invited(BOB, INVITE))).toEqual({ ok: true })
   })
 
   it('refuses an invite made for another room', async () => {
     const { access } = setup()
-    await createRoom(access)
-    await createRoom(access, OTHER_ROOM)
+    await access.join(ROOM, creating(ALICE))
+    await access.join(OTHER_ROOM, creating(ALICE))
     await access.addInvite(ROOM, INVITE)
-    expect(await access.join(OTHER_ROOM, { ...NOBODY, invite: INVITE })).toEqual({ ok: false, reason: 'invite-used' })
+    expect(await access.join(OTHER_ROOM, invited(BOB, INVITE))).toEqual({ ok: false, reason: 'invite-used' })
   })
 
   it('refuses to register the same invite twice', async () => {
     const { access } = setup()
-    await createRoom(access)
     expect(await access.addInvite(ROOM, INVITE)).toBe(true)
     expect(await access.addInvite(ROOM, INVITE)).toBe(false)
   })
 
-  it('falls back to the invite when the seat is unknown', async () => {
-    const { access } = setup()
-    await createRoom(access)
-    await access.addInvite(ROOM, INVITE)
-    const result = await access.join(ROOM, { ...NOBODY, seat: FAKE_SEAT, invite: INVITE })
-    expect(result.ok && result.seat !== FAKE_SEAT).toBe(true)
-  })
-
   it('says the chat has ended once a week passes without messages', async () => {
     const { access, advance } = setup()
-    const seat = await createRoom(access)
+    await access.join(ROOM, creating(ALICE))
+    await access.addInvite(ROOM, INVITE)
     advance(ROOM_TTL_SECONDS)
-    expect(await access.join(ROOM, { ...NOBODY, seat })).toEqual({ ok: false, reason: 'no-room' })
+    expect(await access.join(ROOM, seated(ALICE))).toEqual({ ok: false, reason: 'no-room' })
+    expect(await access.join(ROOM, invited(BOB, INVITE))).toEqual({ ok: false, reason: 'no-room' })
   })
 
   it('keeps a chat open while people keep talking', async () => {
     const { access, advance } = setup()
-    const seat = await createRoom(access)
+    await access.join(ROOM, creating(ALICE))
     advance(ROOM_TTL_SECONDS - 10)
-    await access.touch(ROOM)
+    expect(await access.touch(ROOM)).toBe('open')
     advance(20)
-    expect(await access.join(ROOM, { ...NOBODY, seat })).toEqual({ ok: true, seat })
+    expect(await access.join(ROOM, seated(ALICE))).toEqual({ ok: true })
   })
 
-  it('reports storage trouble as unavailable instead of throwing', async () => {
+  it('never reopens a chat that has ended', async () => {
+    const { access, advance } = setup()
+    await access.join(ROOM, creating(ALICE))
+    advance(ROOM_TTL_SECONDS)
+    expect(await access.touch(ROOM)).toBe('ended')
+    expect(await access.join(ROOM, seated(ALICE))).toEqual({ ok: false, reason: 'no-room' })
+  })
+
+  it('reports storage trouble instead of throwing', async () => {
     const down = () => Promise.reject(new Error('down'))
-    const broken: KeyValueStore = { get: down, set: down, setIfAbsent: down, getAndDelete: down, delete: down }
-    const access = new RoomAccess(broken, () => 'x'.repeat(22))
-    expect(await access.join(ROOM, { ...NOBODY, create: true })).toEqual({ ok: false, reason: 'unavailable' })
+    const broken: KeyValueStore = {
+      get: down,
+      set: down,
+      setIfAbsent: down,
+      getAndDelete: down,
+      delete: down,
+      expire: down,
+      transfer: down,
+      setPairIfAbsent: down,
+    }
+    const access = new RoomAccess(broken)
+    expect(await access.join(ROOM, creating(ALICE))).toEqual({ ok: false, reason: 'unavailable' })
     expect(await access.addInvite(ROOM, INVITE)).toBe(false)
-    await expect(access.touch(ROOM)).resolves.toBeUndefined()
+    expect(await access.touch(ROOM)).toBe('unknown')
   })
 
   it('stores only hashes of seats and invites, never the tokens', async () => {
@@ -120,13 +132,16 @@ describe('RoomAccess', () => {
       setIfAbsent: (key, value, ttl) => (keys.push(key), memory.setIfAbsent(key, value, ttl)),
       getAndDelete: (key) => memory.getAndDelete(key),
       delete: (key) => memory.delete(key),
+      expire: (key, ttl) => memory.expire(key, ttl),
+      transfer: (from, to, value, ttl) => (keys.push(from, to), memory.transfer(from, to, value, ttl)),
+      setPairIfAbsent: (first, second) => (keys.push(first.key, second.key), memory.setPairIfAbsent(first, second)),
     }
-    const access = new RoomAccess(recording, () => 'seat-token-00000000000')
-    await createRoom(access)
+    const access = new RoomAccess(recording)
+    await access.join(ROOM, creating(ALICE))
     await access.addInvite(ROOM, INVITE)
+    await access.join(ROOM, invited(BOB, INVITE))
     const all = keys.join(' ')
-    expect(all).not.toContain('seat-token-00000000000')
-    expect(all).not.toContain(INVITE)
+    for (const token of [ALICE, BOB, INVITE]) expect(all).not.toContain(token)
     expect(all).toContain(hashToken(INVITE))
   })
 })

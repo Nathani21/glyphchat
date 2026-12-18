@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { encodeKey, generateKeyBytes } from './cipher'
-import { TOKEN_PATTERN, inviteFromHash, inviteLink, keyFromHash, makeInviteToken } from './room'
+import { TOKEN_PATTERN, inviteFromHash, inviteLink, keyFromHash, makeToken } from './room'
 
 describe('keyFromHash', () => {
   it('reads the key from an invite link', () => {
@@ -47,18 +47,18 @@ describe('inviteFromHash', () => {
   })
 })
 
-describe('makeInviteToken', () => {
+describe('makeToken', () => {
   it('makes a 22-character token, different every time', () => {
-    const first = makeInviteToken()
+    const first = makeToken()
     expect(first).toMatch(TOKEN_PATTERN)
-    expect(makeInviteToken()).not.toBe(first)
+    expect(makeToken()).not.toBe(first)
   })
 })
 
 describe('inviteLink', () => {
   it('builds a link that gives back the same key and invite', () => {
     const bytes = generateKeyBytes()
-    const token = makeInviteToken()
+    const token = makeToken()
     const hash = new URL(inviteLink('https://glyphchat-nathani.vercel.app/', encodeKey(bytes), token)).hash
     expect(keyFromHash(hash)).toEqual(bytes)
     expect(inviteFromHash(hash)).toBe(token)
