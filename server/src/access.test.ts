@@ -98,8 +98,17 @@ describe('RoomAccess', () => {
 
   it('refuses to register the same invite twice', async () => {
     const { access } = setup()
-    expect(await access.addInvite(ROOM, INVITE)).toBe(true)
-    expect(await access.addInvite(ROOM, INVITE)).toBe(false)
+    await access.join(ROOM, creating(ALICE))
+    expect(await access.addInvite(ROOM, INVITE)).toBe('added')
+    expect(await access.addInvite(ROOM, INVITE)).toBe('failed')
+  })
+
+  it('refuses invites for a chat that does not exist or has ended', async () => {
+    const { access, advance } = setup()
+    expect(await access.addInvite(ROOM, INVITE)).toBe('ended')
+    await access.join(ROOM, creating(ALICE))
+    advance(ROOM_TTL_SECONDS)
+    expect(await access.addInvite(ROOM, INVITE)).toBe('ended')
   })
 
   it('says the chat has ended once a week passes without messages', async () => {
@@ -139,10 +148,11 @@ describe('RoomAccess', () => {
       expire: down,
       transfer: down,
       setPairIfAbsent: down,
+      setIfAbsentWhileExists: down,
     }
     const access = new RoomAccess(broken)
     expect(await access.join(ROOM, creating(ALICE))).toEqual({ ok: false, reason: 'unavailable' })
-    expect(await access.addInvite(ROOM, INVITE)).toBe(false)
+    expect(await access.addInvite(ROOM, INVITE)).toBe('failed')
     expect(await access.touch(ROOM)).toBe('unknown')
   })
 
@@ -158,6 +168,7 @@ describe('RoomAccess', () => {
       expire: (key, ttl) => memory.expire(key, ttl),
       transfer: (from, to, value, ttl) => (keys.push(from, to), memory.transfer(from, to, value, ttl)),
       setPairIfAbsent: (first, second) => (keys.push(first.key, second.key), memory.setPairIfAbsent(first, second)),
+      setIfAbsentWhileExists: (guard, entry) => (keys.push(entry.key), memory.setIfAbsentWhileExists(guard, entry)),
     }
     const access = new RoomAccess(recording)
     await access.join(ROOM, creating(ALICE))

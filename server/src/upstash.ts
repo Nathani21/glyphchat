@@ -7,6 +7,9 @@ const TRANSFER_SCRIPT =
 const SET_PAIR_IF_ABSENT_SCRIPT =
   "if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'EX', ARGV[2]) then " +
   "redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[4]) return 1 end return 0"
+const SET_IF_ABSENT_WHILE_EXISTS_SCRIPT =
+  "if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end " +
+  "if redis.call('SET', KEYS[2], ARGV[1], 'NX', 'EX', ARGV[2]) then return 1 end return 0"
 
 /** KeyValueStore backed by Upstash Redis over its REST API. Every request has a deadline. */
 export class UpstashStore implements KeyValueStore {
@@ -70,6 +73,15 @@ export class UpstashStore implements KeyValueStore {
       ),
     )
     return result === 1
+  }
+
+  async setIfAbsentWhileExists(guardKey: string, entry: Entry): Promise<'stored' | 'taken' | 'missing'> {
+    assertTtl(entry.ttlSeconds)
+    const result = await this.#call(
+      'EVAL set while exists',
+      this.#redis.eval(SET_IF_ABSENT_WHILE_EXISTS_SCRIPT, [guardKey, entry.key], [entry.value, String(entry.ttlSeconds)]),
+    )
+    return result === 1 ? 'stored' : result === -1 ? 'missing' : 'taken'
   }
 
   async delete(key: string): Promise<void> {

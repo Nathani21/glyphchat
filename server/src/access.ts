@@ -14,6 +14,8 @@ export type JoinRequest = { seat: string; invite: string | null; create: boolean
 export type JoinResult = { ok: true } | { ok: false; reason: RefusalReason }
 /** 'unknown' means storage couldn't be asked. */
 export type RoomState = 'open' | 'ended' | 'unknown'
+/** 'ended' means the chat is gone, so a new one is needed; 'failed' means try again. */
+export type InviteResult = 'added' | 'ended' | 'failed'
 
 /** Keys hold a hash of each token, so someone reading the database still can't join. */
 export function hashToken(token: string): string {
@@ -70,12 +72,20 @@ export class RoomAccess {
     }
   }
 
-  /** Registers a one-time invite made by someone already in the room. False if it couldn't be stored. */
-  async addInvite(roomId: string, invite: string): Promise<boolean> {
+  /**
+   * Registers a one-time invite made by someone in the room. Checking the room is still
+   * open and saving the invite happen in one atomic step, so an ended chat never gets one.
+   */
+  async addInvite(roomId: string, invite: string): Promise<InviteResult> {
     try {
-      return await this.#store.setIfAbsent(inviteKey(roomId, invite), '1', INVITE_TTL_SECONDS)
+      const result = await this.#store.setIfAbsentWhileExists(roomKey(roomId), {
+        key: inviteKey(roomId, invite),
+        value: '1',
+        ttlSeconds: INVITE_TTL_SECONDS,
+      })
+      return result === 'stored' ? 'added' : result === 'missing' ? 'ended' : 'failed'
     } catch {
-      return false
+      return 'failed'
     }
   }
 

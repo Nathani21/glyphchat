@@ -193,6 +193,8 @@ function connect(): void {
       stopped = true
       setStatus(REFUSALS[message.reason], 'offline')
       share.textContent = 'Start a new chat'
+      share.disabled = false
+      pendingInvite = null
       invitePanel.hidden = true
     } else if (message.type === 'presence') {
       setStatus(message.count === 1 ? 'Signal · only you' : `Signal · ${message.count} connected`, 'online')

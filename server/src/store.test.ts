@@ -128,6 +128,16 @@ describe('MemoryStore atomic steps', () => {
     expect(await store.get('seat2')).toBeNull()
   })
 
+  it('setIfAbsentWhileExists stores only while the guard key exists, and only once', async () => {
+    const { store } = storeWithClock()
+    const invite = { key: 'invite', value: '1', ttlSeconds: 60 }
+    expect(await store.setIfAbsentWhileExists('room', invite)).toBe('missing')
+    expect(await store.get('invite')).toBeNull()
+    await store.set('room', 'open', 60)
+    expect(await store.setIfAbsentWhileExists('room', invite)).toBe('stored')
+    expect(await store.setIfAbsentWhileExists('room', invite)).toBe('taken')
+  })
+
   it('refuses bad expiry times in the atomic steps too', async () => {
     const { store } = storeWithClock()
     await expect(store.transfer('a', 'b', '1', 0)).rejects.toThrow(RangeError)

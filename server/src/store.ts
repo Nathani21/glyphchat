@@ -25,6 +25,12 @@ export interface KeyValueStore {
    * False (nothing stored) if it already existed. Creates a room with its first seat.
    */
   setPairIfAbsent(first: Entry, second: Entry): Promise<boolean>
+  /**
+   * In one atomic step: if `guardKey` exists and `entry.key` doesn't, stores the entry.
+   * 'missing' if the guard key is gone, 'taken' if the entry's key already exists.
+   * Adds an invite only while its room is open.
+   */
+  setIfAbsentWhileExists(guardKey: string, entry: Entry): Promise<'stored' | 'taken' | 'missing'>
 }
 
 /** One key to store, with its value and expiry. */
@@ -135,6 +141,13 @@ export class MemoryStore implements KeyValueStore {
     return true
   }
 
+  async setIfAbsentWhileExists(guardKey: string, entry: Entry): Promise<'stored' | 'taken' | 'missing'> {
+    assertTtl(entry.ttlSeconds)
+    if (this.#read(guardKey) === null) return 'missing'
+    if (this.#read(entry.key) !== null) return 'taken'
+    this.#entries.set(entry.key, { value: entry.value, expiresAt: this.#now() + entry.ttlSeconds * 1000 })
+    return 'stored'
+  }
   async delete(key: string): Promise<void> {
     this.#entries.delete(key)
   }

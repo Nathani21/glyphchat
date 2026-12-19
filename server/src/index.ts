@@ -192,8 +192,11 @@ wss.on('connection', (socket, request) => {
     if (message.type === 'invite') {
       const { token } = message
       // Confirmed only once it's saved, so the link is never shown before it works.
-      void access.addInvite(roomId, token).then((added) => {
-        send(socket, added ? { type: 'invited', token } : { type: 'error', error: "That invite couldn't be made. Try again." })
+      void access.addInvite(roomId, token).then((result) => {
+        if (result === 'added') send(socket, { type: 'invited', token })
+        // The chat ended while this tab stayed connected: tell everyone, as a new message would.
+        else if (result === 'ended') endRoom(roomId)
+        else send(socket, { type: 'error', error: "That invite couldn't be made. Try again." })
       })
       return
     }
