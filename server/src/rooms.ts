@@ -23,13 +23,38 @@ export const HEARTBEAT_MS = 30_000
 /** A recipient with this many bytes still waiting to be sent isn't keeping up and is disconnected. */
 export const MAX_BUFFERED_BYTES = 1024 * 1024
 
+/** A connection that hasn't joined within this time is closed. */
+export const JOIN_TIMEOUT_MS = 10_000
+
+/** Invite and seat tokens: 16 random bytes in base64url, 22 characters. */
+export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/
+
+/** Why a connection can be turned away. */
+export type RefusalReason = 'invite-used' | 'no-room' | 'not-invited' | 'unavailable' | 'full'
+
+/** Everything a browser can send, after checking. */
+export type ClientMessage =
+  | { type: 'send'; text: string }
+  | { type: 'join'; seat: string; invite: string | null; create: boolean }
+  | { type: 'invite'; token: string }
+
 /** Everything the server can send to a browser. */
 export type ServerMessage =
   | { type: 'message'; id: string; text: string; sentAt: string }
   | { type: 'presence'; count: number }
+  | { type: 'joined' }
+  | { type: 'invited'; token: string }
+  | { type: 'refused'; reason: RefusalReason }
   | { type: 'error'; error: string }
 
-export type ParseResult = { ok: true; text: string } | { ok: false; error: string }
+/** What parseClientMessage returns: the checked message, or an error to send back to the sender. */
+export type ParseResult = { ok: true; message: ClientMessage } | { ok: false; error: string }
+
+/** null for a missing value, the token if valid, undefined if present but invalid. */
+function optionalToken(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null
+  return typeof value === 'string' && TOKEN_PATTERN.test(value) ? value : undefined
+}
 
 /** Room ids are 4 to 32 lowercase letters or digits, so they're safe in URLs and logs. */
 export function isValidRoomId(id: string): boolean {
@@ -56,17 +81,38 @@ export function parseClientMessage(raw: string): ParseResult {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     return { ok: false, error: 'Messages must be JSON objects.' }
   }
-  const { type, text } = data as Record<string, unknown>
-  if (type !== 'send') {
-    return { ok: false, error: 'Unknown message type.' }
+  const value = data as Record<string, unknown>
+
+  switch (value.type) {
+    case 'send': {
+      const { text } = value
+      if (typeof text !== 'string' || text.trim() === '') {
+        return { ok: false, error: 'Message text is missing.' }
+      }
+      if (text.length > MAX_TEXT_LENGTH) {
+        return { ok: false, error: 'Message is too long.' }
+      }
+      return { ok: true, message: { type: 'send', text } }
+    }
+    case 'join': {
+      const { seat } = value
+      const invite = optionalToken(value.invite)
+      const create = value.create ?? false
+      if (typeof seat !== 'string' || !TOKEN_PATTERN.test(seat) || invite === undefined || typeof create !== 'boolean') {
+        return { ok: false, error: 'Bad join request.' }
+      }
+      return { ok: true, message: { type: 'join', seat, invite, create } }
+    }
+    case 'invite': {
+      const { token } = value
+      if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) {
+        return { ok: false, error: 'Bad invite.' }
+      }
+      return { ok: true, message: { type: 'invite', token } }
+    }
+    default:
+      return { ok: false, error: 'Unknown message type.' }
   }
-  if (typeof text !== 'string' || text.trim() === '') {
-    return { ok: false, error: 'Message text is missing.' }
-  }
-  if (text.length > MAX_TEXT_LENGTH) {
-    return { ok: false, error: 'Message is too long.' }
-  }
-  return { ok: true, text }
 }
 
 /**
@@ -117,6 +163,27 @@ export class RoomRegistry<T> {
   /** Everyone in the room except `member`. */
   others(roomId: string, member: T): T[] {
     return this.members(roomId).filter((other) => other !== member)
+  }
+
+  readonly #reserved = new Map<string, number>()
+
+  /** True when nobody else can join right now (places held by reserve() count as taken). */
+  isFull(roomId: string): boolean {
+    return this.size(roomId) + (this.#reserved.get(roomId) ?? 0) >= this.#maxPerRoom
+  }
+
+  /** Holds a place while a join is checked, so two joins can't both take the last one. False if full. */
+  reserve(roomId: string): boolean {
+    if (this.isFull(roomId)) return false
+    this.#reserved.set(roomId, (this.#reserved.get(roomId) ?? 0) + 1)
+    return true
+  }
+
+  /** Gives back a place held by reserve(). */
+  release(roomId: string): void {
+    const left = (this.#reserved.get(roomId) ?? 0) - 1
+    if (left > 0) this.#reserved.set(roomId, left)
+    else this.#reserved.delete(roomId)
   }
 
   /** How many people are in the room. */

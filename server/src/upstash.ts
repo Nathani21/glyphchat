@@ -1,5 +1,15 @@
 import { Redis } from '@upstash/redis'
-import { STORE_TIMEOUT_MS, assertTtl, withTimeout, type KeyValueStore } from './store.ts'
+import { STORE_TIMEOUT_MS, assertTtl, withTimeout, type Entry, type KeyValueStore } from './store.ts'
+
+// Redis runs each script as one atomic step: nothing else can happen halfway through.
+const TRANSFER_SCRIPT =
+  "if redis.call('DEL', KEYS[1]) == 1 then redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2]) return 1 end return 0"
+const SET_PAIR_IF_ABSENT_SCRIPT =
+  "if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'EX', ARGV[2]) then " +
+  "redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[4]) return 1 end return 0"
+const SET_IF_ABSENT_WHILE_EXISTS_SCRIPT =
+  "if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end " +
+  "if redis.call('SET', KEYS[2], ARGV[1], 'NX', 'EX', ARGV[2]) then return 1 end return 0"
 
 /** KeyValueStore backed by Upstash Redis over its REST API. Every request has a deadline. */
 export class UpstashStore implements KeyValueStore {
@@ -35,6 +45,43 @@ export class UpstashStore implements KeyValueStore {
 
   async getAndDelete(key: string): Promise<string | null> {
     return this.#call('GETDEL', this.#redis.getdel<string>(key))
+  }
+
+  async expire(key: string, ttlSeconds: number): Promise<boolean> {
+    assertTtl(ttlSeconds)
+    return (await this.#call('EXPIRE', this.#redis.expire(key, ttlSeconds))) === 1
+  }
+
+  async transfer(fromKey: string, toKey: string, value: string, ttlSeconds: number): Promise<boolean> {
+    assertTtl(ttlSeconds)
+    const result = await this.#call(
+      'EVAL transfer',
+      this.#redis.eval(TRANSFER_SCRIPT, [fromKey, toKey], [value, String(ttlSeconds)]),
+    )
+    return result === 1
+  }
+
+  async setPairIfAbsent(first: Entry, second: Entry): Promise<boolean> {
+    assertTtl(first.ttlSeconds)
+    assertTtl(second.ttlSeconds)
+    const result = await this.#call(
+      'EVAL set pair',
+      this.#redis.eval(
+        SET_PAIR_IF_ABSENT_SCRIPT,
+        [first.key, second.key],
+        [first.value, String(first.ttlSeconds), second.value, String(second.ttlSeconds)],
+      ),
+    )
+    return result === 1
+  }
+
+  async setIfAbsentWhileExists(guardKey: string, entry: Entry): Promise<'stored' | 'taken' | 'missing'> {
+    assertTtl(entry.ttlSeconds)
+    const result = await this.#call(
+      'EVAL set while exists',
+      this.#redis.eval(SET_IF_ABSENT_WHILE_EXISTS_SCRIPT, [guardKey, entry.key], [entry.value, String(entry.ttlSeconds)]),
+    )
+    return result === 1 ? 'stored' : result === -1 ? 'missing' : 'taken'
   }
 
   async delete(key: string): Promise<void> {

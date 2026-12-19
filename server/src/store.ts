@@ -13,7 +13,28 @@ export interface KeyValueStore {
   /** Returns the value and deletes it in one step (null if missing), so it can be used only once. */
   getAndDelete(key: string): Promise<string | null>
   delete(key: string): Promise<void>
+  /** Renews the expiry of a key that exists. False, and nothing stored, if it's missing. */
+  expire(key: string, ttlSeconds: number): Promise<boolean>
+  /**
+   * In one atomic step: if `fromKey` exists, deletes it and stores `toKey`.
+   * False if `fromKey` was missing. Swaps a one-time invite for a seat.
+   */
+  transfer(fromKey: string, toKey: string, value: string, ttlSeconds: number): Promise<boolean>
+  /**
+   * In one atomic step: if `first.key` doesn't exist, stores both entries.
+   * False (nothing stored) if it already existed. Creates a room with its first seat.
+   */
+  setPairIfAbsent(first: Entry, second: Entry): Promise<boolean>
+  /**
+   * In one atomic step: if `guardKey` exists and `entry.key` doesn't, stores the entry.
+   * 'missing' if the guard key is gone, 'taken' if the entry's key already exists.
+   * Adds an invite only while its room is open.
+   */
+  setIfAbsentWhileExists(guardKey: string, entry: Entry): Promise<'stored' | 'taken' | 'missing'>
 }
+
+/** One key to store, with its value and expiry. */
+export type Entry = { key: string; value: string; ttlSeconds: number }
 
 /** Longest expiry the relay ever uses: one year. Keeps deadlines finite and within Redis's range. */
 export const MAX_TTL_SECONDS = 365 * 24 * 60 * 60
@@ -92,6 +113,41 @@ export class MemoryStore implements KeyValueStore {
     return value
   }
 
+  // The three methods below run without any await in between their steps, so in
+  // single-threaded JavaScript they're atomic, like the Redis scripts in upstash.ts.
+
+  async expire(key: string, ttlSeconds: number): Promise<boolean> {
+    assertTtl(ttlSeconds)
+    const value = this.#read(key)
+    if (value === null) return false
+    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    return true
+  }
+
+  async transfer(fromKey: string, toKey: string, value: string, ttlSeconds: number): Promise<boolean> {
+    assertTtl(ttlSeconds)
+    if (this.#read(fromKey) === null) return false
+    this.#entries.delete(fromKey)
+    this.#entries.set(toKey, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    return true
+  }
+
+  async setPairIfAbsent(first: Entry, second: Entry): Promise<boolean> {
+    assertTtl(first.ttlSeconds)
+    assertTtl(second.ttlSeconds)
+    if (this.#read(first.key) !== null) return false
+    this.#entries.set(first.key, { value: first.value, expiresAt: this.#now() + first.ttlSeconds * 1000 })
+    this.#entries.set(second.key, { value: second.value, expiresAt: this.#now() + second.ttlSeconds * 1000 })
+    return true
+  }
+
+  async setIfAbsentWhileExists(guardKey: string, entry: Entry): Promise<'stored' | 'taken' | 'missing'> {
+    assertTtl(entry.ttlSeconds)
+    if (this.#read(guardKey) === null) return 'missing'
+    if (this.#read(entry.key) !== null) return 'taken'
+    this.#entries.set(entry.key, { value: entry.value, expiresAt: this.#now() + entry.ttlSeconds * 1000 })
+    return 'stored'
+  }
   async delete(key: string): Promise<void> {
     this.#entries.delete(key)
   }

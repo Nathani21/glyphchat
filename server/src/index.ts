@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { MemoryStore, type KeyValueStore } from './store.ts'
-import { UpstashStore } from './upstash.ts'
+import { RoomAccess, type JoinRequest, type JoinResult } from './access.ts'
 import {
   HEARTBEAT_MS,
   Heartbeat,
+  JOIN_TIMEOUT_MS,
   MAX_BUFFERED_BYTES,
   MAX_PAYLOAD_BYTES,
   RATE_LIMIT,
@@ -15,8 +15,11 @@ import {
   isValidRoomId,
   parseClientMessage,
   roomIdFromUrl,
+  type RefusalReason,
   type ServerMessage,
 } from './rooms.ts'
+import { MemoryStore, type KeyValueStore } from './store.ts'
+import { UpstashStore } from './upstash.ts'
 
 const PORT = Number(process.env.PORT ?? 8080)
 const ALLOWED_ORIGINS = new Set(
@@ -24,6 +27,9 @@ const ALLOWED_ORIGINS = new Set(
 )
 
 const rooms = new RoomRegistry<WebSocket>()
+
+/** Most messages one sender may have waiting to be relayed. More are refused, so a slow store can't pile up memory. */
+const MAX_PENDING_MESSAGES = 10
 
 /**
  * Upstash Redis when its credentials are set (on Render); otherwise memory, for local
@@ -50,6 +56,7 @@ function createStore(): KeyValueStore {
 }
 
 const store = createStore()
+const access = new RoomAccess(store)
 
 /** Writes and reads one key. Runs after the relay is listening, has a deadline, and never throws. */
 async function checkStorage(): Promise<void> {
@@ -82,6 +89,14 @@ function send(socket: WebSocket, message: ServerMessage): void {
   socket.send(JSON.stringify(message))
 }
 
+/** Tells everyone in a chat that has ended, and disconnects them. */
+function endRoom(roomId: string): void {
+  for (const member of rooms.members(roomId)) {
+    send(member, { type: 'refused', reason: 'no-room' })
+    member.close(1008, 'Chat ended')
+  }
+}
+
 function broadcastPresence(roomId: string): void {
   const count = rooms.size(roomId)
   for (const member of rooms.members(roomId)) send(member, { type: 'presence', count })
@@ -107,13 +122,43 @@ wss.on('connection', (socket, request) => {
     socket.close(1008, 'Invalid room')
     return
   }
-  if (!rooms.join(roomId, socket)) {
-    socket.close(1013, 'Room is full')
-    return
+
+  // Until this connection has joined (with its seat, an invite, or by creating the room),
+  // a join is the only thing it may send.
+  let joined = false
+  let joining = false
+  const joinTimer = setTimeout(() => {
+    if (!joined) socket.close(1008, 'Join timed out')
+  }, JOIN_TIMEOUT_MS)
+
+  function refuse(reason: RefusalReason): void {
+    send(socket, { type: 'refused', reason })
+    socket.close(1008, 'Refused')
   }
-  broadcastPresence(roomId)
+
+  async function join(joinRequest: JoinRequest): Promise<void> {
+    // Hold a place while storage is checked, so two joins can't both take the last one.
+    if (!rooms.reserve(roomId)) return refuse('full')
+    let outcome: JoinResult
+    try {
+      outcome = await access.join(roomId, joinRequest)
+    } finally {
+      rooms.release(roomId)
+    }
+    // If the connection dropped meanwhile, its seat is already stored: the reconnect gets in with it.
+    if (socket.readyState !== socket.OPEN) return
+    if (!outcome.ok) return refuse(outcome.reason)
+    if (!rooms.join(roomId, socket)) return refuse('full')
+    joined = true
+    clearTimeout(joinTimer)
+    send(socket, { type: 'joined' })
+    broadcastPresence(roomId)
+  }
 
   const allow = createRateLimiter(RATE_LIMIT, RATE_WINDOW_MS)
+  // This sender's messages, one at a time, so they stay in order while the chat is checked.
+  let relaying: Promise<void> = Promise.resolve()
+  let pending = 0
 
   socket.on('message', (data, isBinary) => {
     if (isBinary) {
@@ -129,16 +174,58 @@ wss.on('connection', (socket, request) => {
       send(socket, { type: 'error', error: result.error })
       return
     }
-    const message: ServerMessage = {
-      type: 'message',
-      id: randomUUID(),
-      text: result.text,
-      sentAt: new Date().toISOString(),
+    const message = result.message
+
+    if (message.type === 'join') {
+      if (joined || joining) return
+      joining = true
+      void join(message).finally(() => {
+        joining = false
+      })
+      return
     }
-    for (const peer of rooms.others(roomId, socket)) send(peer, message)
+    if (!joined) {
+      send(socket, { type: 'error', error: 'Join the chat first.' })
+      return
+    }
+
+    if (message.type === 'invite') {
+      const { token } = message
+      // Confirmed only once it's saved, so the link is never shown before it works.
+      void access.addInvite(roomId, token).then((result) => {
+        if (result === 'added') send(socket, { type: 'invited', token })
+        // The chat ended while this tab stayed connected: tell everyone, as a new message would.
+        else if (result === 'ended') endRoom(roomId)
+        else send(socket, { type: 'error', error: "That invite couldn't be made. Try again." })
+      })
+      return
+    }
+
+    if (pending >= MAX_PENDING_MESSAGES) {
+      send(socket, { type: 'error', error: 'Slow down a little.' })
+      return
+    }
+    pending += 1
+    const { text } = message
+    relaying = relaying
+      .then(async () => {
+        // Pushes the chat's deadline back, and finds out first whether it has already ended.
+        const state = await access.touch(roomId)
+        if (state === 'ended') return endRoom(roomId)
+        // 'unknown' means storage didn't answer: deliver anyway rather than silently drop the message.
+        const outgoing: ServerMessage = { type: 'message', id: randomUUID(), text, sentAt: new Date().toISOString() }
+        for (const peer of rooms.others(roomId, socket)) send(peer, outgoing)
+      })
+      // One failure must never stop this sender's later messages.
+      .catch(() => {})
+      .finally(() => {
+        pending -= 1
+      })
   })
 
   socket.on('close', () => {
+    clearTimeout(joinTimer)
+    if (!joined) return
     rooms.leave(roomId, socket)
     broadcastPresence(roomId)
   })

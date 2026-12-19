@@ -60,6 +60,15 @@ reviews:
       instructions: >-
         Thin adapter only. Credentials come from the environment and must never
         be logged, committed or sent to clients.
+    - path: "server/src/access.ts"
+      instructions: >-
+        Security-critical. Invites must work exactly once, swapped for a seat in
+        one atomic step (transfer); rooms are created with their first seat in
+        one step (setPairIfAbsent); a retry with the same seat must succeed;
+        touch must never recreate an ended room (EXPIRE). Only hashes of tokens
+        are stored. Storage errors become "unavailable", never exceptions.
+        Any joined member may add invites; re-registering a token equals
+        making a new invite and is not a bypass.
     - path: "server/src/index.ts"
       instructions: >-
         Treat every incoming message, header and URL as untrusted. The server
