@@ -28,6 +28,9 @@ const ALLOWED_ORIGINS = new Set(
 
 const rooms = new RoomRegistry<WebSocket>()
 
+/** Most messages one sender may have waiting to be relayed. More are refused, so a slow store can't pile up memory. */
+const MAX_PENDING_MESSAGES = 10
+
 /**
  * Upstash Redis when its credentials are set (on Render); otherwise memory, for local
  * development. Unusable credentials fall back to memory, so the relay still starts.
@@ -155,6 +158,7 @@ wss.on('connection', (socket, request) => {
   const allow = createRateLimiter(RATE_LIMIT, RATE_WINDOW_MS)
   // This sender's messages, one at a time, so they stay in order while the chat is checked.
   let relaying: Promise<void> = Promise.resolve()
+  let pending = 0
 
   socket.on('message', (data, isBinary) => {
     if (isBinary) {
@@ -194,15 +198,26 @@ wss.on('connection', (socket, request) => {
       return
     }
 
+    if (pending >= MAX_PENDING_MESSAGES) {
+      send(socket, { type: 'error', error: 'Slow down a little.' })
+      return
+    }
+    pending += 1
     const { text } = message
-    relaying = relaying.then(async () => {
-      // Pushes the chat's deadline back, and finds out first whether it has already ended.
-      const state = await access.touch(roomId)
-      if (state === 'ended') return endRoom(roomId)
-      // 'unknown' means storage didn't answer: deliver anyway rather than silently drop the message.
-      const outgoing: ServerMessage = { type: 'message', id: randomUUID(), text, sentAt: new Date().toISOString() }
-      for (const peer of rooms.others(roomId, socket)) send(peer, outgoing)
-    })
+    relaying = relaying
+      .then(async () => {
+        // Pushes the chat's deadline back, and finds out first whether it has already ended.
+        const state = await access.touch(roomId)
+        if (state === 'ended') return endRoom(roomId)
+        // 'unknown' means storage didn't answer: deliver anyway rather than silently drop the message.
+        const outgoing: ServerMessage = { type: 'message', id: randomUUID(), text, sentAt: new Date().toISOString() }
+        for (const peer of rooms.others(roomId, socket)) send(peer, outgoing)
+      })
+      // One failure must never stop this sender's later messages.
+      .catch(() => {})
+      .finally(() => {
+        pending -= 1
+      })
   })
 
   socket.on('close', () => {

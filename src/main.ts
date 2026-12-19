@@ -262,6 +262,7 @@ function showInvite(token: string): void {
   inviteField.value = inviteLink(`${location.origin}${location.pathname}`, keyText, token)
   invitePanel.hidden = false
   inviteCopy.textContent = 'Copy'
+  clearError()
   resetShare()
   inviteField.focus()
   inviteField.select()

@@ -47,6 +47,7 @@ export type ServerMessage =
   | { type: 'refused'; reason: RefusalReason }
   | { type: 'error'; error: string }
 
+/** What parseClientMessage returns: the checked message, or an error to send back to the sender. */
 export type ParseResult = { ok: true; message: ClientMessage } | { ok: false; error: string }
 
 /** null for a missing value, the token if valid, undefined if present but invalid. */

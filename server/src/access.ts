@@ -41,17 +41,18 @@ export class RoomAccess {
   async join(roomId: string, { seat, invite, create }: JoinRequest): Promise<JoinResult> {
     try {
       const mySeat = seatKey(roomId, seat)
+      // EXPIRE checks and renews the seat in one step, so it can't vanish in between.
+      const renewSeat = () => this.#store.expire(mySeat, SEAT_TTL_SECONDS)
       // Already seated, including a retry whose first answer was lost.
-      if ((await this.#store.get(mySeat)) !== null) {
-        if (!(await this.#roomExists(roomId))) return { ok: false, reason: 'no-room' }
-        await this.#store.expire(mySeat, SEAT_TTL_SECONDS)
-        return { ok: true }
+      if (await renewSeat()) {
+        return (await this.#roomExists(roomId)) ? { ok: true } : { ok: false, reason: 'no-room' }
       }
       if (invite !== null) {
         if (!(await this.#roomExists(roomId))) return { ok: false, reason: 'no-room' }
         // One atomic step: the invite disappears and the seat appears, or neither happens.
-        const swapped = await this.#store.transfer(inviteKey(roomId, invite), mySeat, '1', SEAT_TTL_SECONDS)
-        return swapped ? { ok: true } : { ok: false, reason: 'invite-used' }
+        if (await this.#store.transfer(inviteKey(roomId, invite), mySeat, '1', SEAT_TTL_SECONDS)) return { ok: true }
+        // Another tab on this device may have used the same invite for this same seat a moment ago.
+        return (await renewSeat()) ? { ok: true } : { ok: false, reason: 'invite-used' }
       }
       if (create) {
         // One atomic step: a brand-new room together with its first seat. An existing room needs an invite.
@@ -59,7 +60,9 @@ export class RoomAccess {
           { key: roomKey(roomId), value: 'open', ttlSeconds: ROOM_TTL_SECONDS },
           { key: mySeat, value: '1', ttlSeconds: SEAT_TTL_SECONDS },
         )
-        return created ? { ok: true } : { ok: false, reason: 'not-invited' }
+        if (created) return { ok: true }
+        // Same again: another tab with this seat may have just created it.
+        return (await renewSeat()) ? { ok: true } : { ok: false, reason: 'not-invited' }
       }
       return { ok: false, reason: 'not-invited' }
     } catch {

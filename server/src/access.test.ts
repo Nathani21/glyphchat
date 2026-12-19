@@ -65,6 +65,29 @@ describe('RoomAccess', () => {
     expect(await access.join(ROOM, invited(BOB, INVITE))).toEqual({ ok: true })
   })
 
+  it('lets two tabs with the same seat use one invite at the same moment', async () => {
+    const { access } = setup()
+    await access.join(ROOM, creating(ALICE))
+    await access.addInvite(ROOM, INVITE)
+    const both = await Promise.all([access.join(ROOM, invited(BOB, INVITE)), access.join(ROOM, invited(BOB, INVITE))])
+    expect(both).toEqual([{ ok: true }, { ok: true }])
+  })
+
+  it('still refuses a used invite to a different seat at the same moment', async () => {
+    const { access } = setup()
+    await access.join(ROOM, creating(ALICE))
+    await access.addInvite(ROOM, INVITE)
+    const both = await Promise.all([access.join(ROOM, invited(BOB, INVITE)), access.join(ROOM, invited(CAROL, INVITE))])
+    expect(both).toContainEqual({ ok: true })
+    expect(both).toContainEqual({ ok: false, reason: 'invite-used' })
+  })
+
+  it('lets two tabs with the same seat create the room at the same moment', async () => {
+    const { access } = setup()
+    const both = await Promise.all([access.join(ROOM, creating(ALICE)), access.join(ROOM, creating(ALICE))])
+    expect(both).toEqual([{ ok: true }, { ok: true }])
+  })
+
   it('refuses an invite made for another room', async () => {
     const { access } = setup()
     await access.join(ROOM, creating(ALICE))
