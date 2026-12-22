@@ -37,6 +37,7 @@ export type ClientMessage =
   | { type: 'send'; text: string }
   | { type: 'join'; seat: string; invite: string | null; create: boolean }
   | { type: 'invite'; token: string }
+  | { type: 'end' }
 
 /** Everything the server can send to a browser. */
 export type ServerMessage =
@@ -110,6 +111,8 @@ export function parseClientMessage(raw: string): ParseResult {
       }
       return { ok: true, message: { type: 'invite', token } }
     }
+    case 'end':
+      return { ok: true, message: { type: 'end' } }
     default:
       return { ok: false, error: 'Unknown message type.' }
   }

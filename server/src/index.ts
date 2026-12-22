@@ -206,9 +206,15 @@ wss.on('connection', (socket, request) => {
       return
     }
     pending += 1
-    const { text } = message
     relaying = relaying
       .then(async () => {
+        if (message.type === 'end') {
+          // In the same queue as messages, so anything this person sent first still arrives.
+          if (await access.end(roomId)) endRoom(roomId)
+          else send(socket, { type: 'error', error: "The chat couldn't be ended. Try again." })
+          return
+        }
+        const { text } = message
         // Pushes the chat's deadline back, and finds out first whether it has already ended.
         const state = await access.touch(roomId)
         if (state === 'ended') return endRoom(roomId)

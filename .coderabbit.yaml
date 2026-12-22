@@ -68,7 +68,8 @@ reviews:
         touch must never recreate an ended room (EXPIRE). Only hashes of tokens
         are stored. Storage errors become "unavailable", never exceptions.
         Any joined member may add invites; re-registering a token equals
-        making a new invite and is not a bypass.
+        making a new invite and is not a bypass. Any joined member may end the
+        chat for everyone (by design); an ended chat must never be created again.
     - path: "server/src/index.ts"
       instructions: >-
         Treat every incoming message, header and URL as untrusted. The server

@@ -23,6 +23,7 @@ const empty = getElement<HTMLDivElement>('empty')
 const error = getElement<HTMLParagraphElement>('error')
 const status = getElement<HTMLParagraphElement>('status')
 const share = getElement<HTMLButtonElement>('share')
+const end = getElement<HTMLButtonElement>('end')
 const picker = getElement<HTMLDivElement>('picker')
 const pickerToggle = getElement<HTMLButtonElement>('picker-toggle')
 const invitePanel = getElement<HTMLDivElement>('invite-panel')
@@ -196,11 +197,14 @@ function connect(): void {
       share.disabled = false
       pendingInvite = null
       invitePanel.hidden = true
+      resetEnd()
+      end.hidden = true
     } else if (message.type === 'presence') {
       setStatus(message.count === 1 ? 'Signal · only you' : `Signal · ${message.count} connected`, 'online')
     } else {
       showError(message.error)
       resetShare()
+      resetEnd()
     }
   })
 
@@ -309,6 +313,45 @@ inviteCopy.addEventListener('click', async () => {
 inviteDone.addEventListener('click', () => {
   invitePanel.hidden = true
   inviteField.value = ''
+})
+
+// Ending can't be undone, so the first click only asks; a second click within 5 seconds ends it.
+let endTimer: number | undefined
+let askedAt = 0
+
+function resetEnd(): void {
+  window.clearTimeout(endTimer)
+  end.dataset.confirm = 'false'
+  end.disabled = false
+  end.textContent = 'End chat'
+}
+
+end.addEventListener('click', () => {
+  const ws = socket
+  if (!ws || ws.readyState !== WebSocket.OPEN || !joined) {
+    resetEnd()
+    showError('Wait for the signal, then end the chat.')
+    return
+  }
+  if (end.dataset.confirm !== 'true') {
+    askedAt = performance.now()
+    end.dataset.confirm = 'true'
+    // As wide as "End chat", so the buttons don't move under a finger between the two taps.
+    end.textContent = 'End all?'
+    endTimer = window.setTimeout(resetEnd, 5000)
+    return
+  }
+  // The second half of a double-click isn't a decision.
+  if (performance.now() - askedAt < 600) return
+  window.clearTimeout(endTimer)
+  end.disabled = true
+  end.textContent = 'Ending…'
+  ws.send(JSON.stringify({ type: 'end' }))
+  // When it works, the relay answers everyone, us included, with "This chat has ended."
+  endTimer = window.setTimeout(() => {
+    resetEnd()
+    showError("Ending the chat wasn't confirmed. Try again.")
+  }, 8000)
 })
 
 /* Emoji picker */

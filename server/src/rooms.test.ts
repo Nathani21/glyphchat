@@ -95,6 +95,13 @@ describe('parseClientMessage: joining and invites', () => {
     expect(parseClientMessage(raw)).toEqual({ ok: false, error: 'Bad join request.' })
   })
 
+  it('accepts a request to end the chat, ignoring anything extra', () => {
+    expect(parseClientMessage(JSON.stringify({ type: 'end', room: 'someone-elses-room' }))).toEqual({
+      ok: true,
+      message: { type: 'end' },
+    })
+  })
+
   it('accepts an invite token', () => {
     expect(parseClientMessage(JSON.stringify({ type: 'invite', token: INVITE }))).toEqual({
       ok: true,

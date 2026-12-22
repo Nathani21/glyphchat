@@ -137,6 +137,34 @@ describe('RoomAccess', () => {
     expect(await access.join(ROOM, seated(ALICE))).toEqual({ ok: false, reason: 'no-room' })
   })
 
+  it('ends a chat for everyone: seats, invites, new invites and messages all stop', async () => {
+    const { access } = setup()
+    await access.join(ROOM, creating(ALICE))
+    await access.addInvite(ROOM, INVITE)
+    expect(await access.end(ROOM)).toBe(true)
+    expect(await access.join(ROOM, seated(ALICE))).toEqual({ ok: false, reason: 'no-room' })
+    expect(await access.join(ROOM, invited(BOB, INVITE))).toEqual({ ok: false, reason: 'no-room' })
+    expect(await access.addInvite(ROOM, 'another'.padEnd(22, '0'))).toBe('ended')
+    expect(await access.touch(ROOM)).toBe('ended')
+  })
+
+  it('never lets anyone create an ended chat again', async () => {
+    const { access } = setup()
+    await access.join(ROOM, creating(ALICE))
+    await access.end(ROOM)
+    expect(await access.join(ROOM, creating(ALICE))).toEqual({ ok: false, reason: 'no-room' })
+    expect(await access.join(ROOM, creating(CAROL))).toEqual({ ok: false, reason: 'no-room' })
+  })
+
+  it('can end a chat twice, and leaves other chats alone', async () => {
+    const { access } = setup()
+    await access.join(ROOM, creating(ALICE))
+    await access.join(OTHER_ROOM, creating(BOB))
+    expect(await access.end(ROOM)).toBe(true)
+    expect(await access.end(ROOM)).toBe(true)
+    expect(await access.join(OTHER_ROOM, seated(BOB))).toEqual({ ok: true })
+  })
+
   it('reports storage trouble instead of throwing', async () => {
     const down = () => Promise.reject(new Error('down'))
     const broken: KeyValueStore = {
@@ -154,6 +182,7 @@ describe('RoomAccess', () => {
     expect(await access.join(ROOM, creating(ALICE))).toEqual({ ok: false, reason: 'unavailable' })
     expect(await access.addInvite(ROOM, INVITE)).toBe('failed')
     expect(await access.touch(ROOM)).toBe('unknown')
+    expect(await access.end(ROOM)).toBe(false)
   })
 
   it('stores only hashes of seats and invites, never the tokens', async () => {

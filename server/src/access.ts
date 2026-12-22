@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { RefusalReason } from './rooms.ts'
-import type { KeyValueStore } from './store.ts'
+import { MAX_TTL_SECONDS, type KeyValueStore } from './store.ts'
 
 /** A chat ends after this long without messages. */
 export const ROOM_TTL_SECONDS = 7 * 24 * 60 * 60
@@ -23,6 +23,7 @@ export function hashToken(token: string): string {
 }
 
 const roomKey = (roomId: string) => `room:${roomId}`
+const endedKey = (roomId: string) => `ended:${roomId}`
 const seatKey = (roomId: string, seat: string) => `seat:${roomId}:${hashToken(seat)}`
 const inviteKey = (roomId: string, invite: string) => `invite:${roomId}:${hashToken(invite)}`
 
@@ -57,6 +58,8 @@ export class RoomAccess {
         return (await renewSeat()) ? { ok: true } : { ok: false, reason: 'invite-used' }
       }
       if (create) {
+        // Ended on purpose: old links still hold the key, but they must not bring the chat back.
+        if ((await this.#store.get(endedKey(roomId))) !== null) return { ok: false, reason: 'no-room' }
         // One atomic step: a brand-new room together with its first seat. An existing room needs an invite.
         const created = await this.#store.setPairIfAbsent(
           { key: roomKey(roomId), value: 'open', ttlSeconds: ROOM_TTL_SECONDS },
@@ -98,6 +101,22 @@ export class RoomAccess {
       return (await this.#store.expire(roomKey(roomId), ROOM_TTL_SECONDS)) ? 'open' : 'ended'
     } catch {
       return 'unknown'
+    }
+  }
+
+  /**
+   * Ends a chat for everyone, for good. True once it's done; false means try again.
+   * The marker is written first, so there's never a moment when the room is gone but
+   * could be created again. Leftover seats and invites are useless without the room,
+   * and expire on their own.
+   */
+  async end(roomId: string): Promise<boolean> {
+    try {
+      await this.#store.set(endedKey(roomId), '1', MAX_TTL_SECONDS)
+      await this.#store.delete(roomKey(roomId))
+      return true
+    } catch {
+      return false
     }
   }
 
