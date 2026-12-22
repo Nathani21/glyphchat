@@ -132,6 +132,9 @@ export function createRateLimiter(limit: number, windowMs: number): (now: number
   }
 }
 
+/** A place held for someone whose join is still being checked. `cancelled` if the chat ended meanwhile. */
+export type Reservation = { readonly roomId: string; cancelled: boolean }
+
 /** Who is in which room. Generic so tests can use plain strings instead of sockets. */
 export class RoomRegistry<T> {
   readonly #rooms = new Map<string, Set<T>>()
@@ -168,25 +171,34 @@ export class RoomRegistry<T> {
     return this.members(roomId).filter((other) => other !== member)
   }
 
-  readonly #reserved = new Map<string, number>()
+  readonly #reserved = new Map<string, Set<Reservation>>()
 
   /** True when nobody else can join right now (places held by reserve() count as taken). */
   isFull(roomId: string): boolean {
-    return this.size(roomId) + (this.#reserved.get(roomId) ?? 0) >= this.#maxPerRoom
+    return this.size(roomId) + (this.#reserved.get(roomId)?.size ?? 0) >= this.#maxPerRoom
   }
 
-  /** Holds a place while a join is checked, so two joins can't both take the last one. False if full. */
-  reserve(roomId: string): boolean {
-    if (this.isFull(roomId)) return false
-    this.#reserved.set(roomId, (this.#reserved.get(roomId) ?? 0) + 1)
-    return true
+  /** Holds a place while a join is checked, so two joins can't both take the last one. null if full. */
+  reserve(roomId: string): Reservation | null {
+    if (this.isFull(roomId)) return null
+    const reservation: Reservation = { roomId, cancelled: false }
+    const held = this.#reserved.get(roomId) ?? new Set<Reservation>()
+    held.add(reservation)
+    this.#reserved.set(roomId, held)
+    return reservation
+  }
+
+  /** Marks every join still being checked as cancelled, because the chat has ended. */
+  cancelReservations(roomId: string): void {
+    for (const reservation of this.#reserved.get(roomId) ?? []) reservation.cancelled = true
   }
 
   /** Gives back a place held by reserve(). */
-  release(roomId: string): void {
-    const left = (this.#reserved.get(roomId) ?? 0) - 1
-    if (left > 0) this.#reserved.set(roomId, left)
-    else this.#reserved.delete(roomId)
+  release(reservation: Reservation): void {
+    const held = this.#reserved.get(reservation.roomId)
+    if (!held) return
+    held.delete(reservation)
+    if (held.size === 0) this.#reserved.delete(reservation.roomId)
   }
 
   /** How many people are in the room. */

@@ -162,11 +162,23 @@ describe('RoomRegistry', () => {
   it('counts a held place as taken until it is released', () => {
     const rooms = new RoomRegistry<string>(2)
     rooms.join('room1', 'ada')
-    expect(rooms.reserve('room1')).toBe(true)
+    const place = rooms.reserve('room1')
+    expect(place).toEqual({ roomId: 'room1', cancelled: false })
     expect(rooms.isFull('room1')).toBe(true)
-    expect(rooms.reserve('room1')).toBe(false)
-    rooms.release('room1')
+    expect(rooms.reserve('room1')).toBeNull()
+    if (place) rooms.release(place)
     expect(rooms.isFull('room1')).toBe(false)
+  })
+
+  it('cancels only the joins still being checked in the chat that ended', () => {
+    const rooms = new RoomRegistry<string>(10)
+    const first = rooms.reserve('room1')
+    const second = rooms.reserve('room1')
+    const elsewhere = rooms.reserve('room2')
+    rooms.cancelReservations('room1')
+    expect([first?.cancelled, second?.cancelled, elsewhere?.cancelled]).toEqual([true, true, false])
+    // A join that starts afterwards asks storage itself, so it begins uncancelled.
+    expect(rooms.reserve('room1')?.cancelled).toBe(false)
   })
 
   it('forgets a room once everyone has left', () => {

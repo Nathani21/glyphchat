@@ -156,6 +156,14 @@ describe('RoomAccess', () => {
     expect(await access.join(ROOM, creating(CAROL))).toEqual({ ok: false, reason: 'no-room' })
   })
 
+  it('never leaves a room behind when someone creates it at the moment it ends', async () => {
+    const { access } = setup()
+    await access.join(ROOM, creating(ALICE))
+    await Promise.all([access.end(ROOM), access.join(ROOM, creating(CAROL)), access.join(ROOM, creating(BOB))])
+    expect(await access.touch(ROOM)).toBe('ended')
+    expect(await access.join(ROOM, creating(CAROL))).toEqual({ ok: false, reason: 'no-room' })
+  })
+
   it('can end a chat twice, and leaves other chats alone', async () => {
     const { access } = setup()
     await access.join(ROOM, creating(ALICE))
@@ -175,7 +183,7 @@ describe('RoomAccess', () => {
       delete: down,
       expire: down,
       transfer: down,
-      setPairIfAbsent: down,
+      setPairUnlessBlocked: down,
       setIfAbsentWhileExists: down,
     }
     const access = new RoomAccess(broken)
@@ -196,7 +204,9 @@ describe('RoomAccess', () => {
       delete: (key) => memory.delete(key),
       expire: (key, ttl) => memory.expire(key, ttl),
       transfer: (from, to, value, ttl) => (keys.push(from, to), memory.transfer(from, to, value, ttl)),
-      setPairIfAbsent: (first, second) => (keys.push(first.key, second.key), memory.setPairIfAbsent(first, second)),
+      setPairUnlessBlocked: (blocker, first, second) => (
+        keys.push(first.key, second.key), memory.setPairUnlessBlocked(blocker, first, second)
+      ),
       setIfAbsentWhileExists: (guard, entry) => (keys.push(entry.key), memory.setIfAbsentWhileExists(guard, entry)),
     }
     const access = new RoomAccess(recording)

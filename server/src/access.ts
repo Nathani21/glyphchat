@@ -58,14 +58,15 @@ export class RoomAccess {
         return (await renewSeat()) ? { ok: true } : { ok: false, reason: 'invite-used' }
       }
       if (create) {
-        // Ended on purpose: old links still hold the key, but they must not bring the chat back.
-        if ((await this.#store.get(endedKey(roomId))) !== null) return { ok: false, reason: 'no-room' }
-        // One atomic step: a brand-new room together with its first seat. An existing room needs an invite.
-        const created = await this.#store.setPairIfAbsent(
+        // One atomic step: a brand-new room together with its first seat. An existing room needs an
+        // invite, and an ended one stays ended: old links still hold the key, but can't bring it back.
+        const created = await this.#store.setPairUnlessBlocked(
+          endedKey(roomId),
           { key: roomKey(roomId), value: 'open', ttlSeconds: ROOM_TTL_SECONDS },
           { key: mySeat, value: '1', ttlSeconds: SEAT_TTL_SECONDS },
         )
         if (created) return { ok: true }
+        if ((await this.#store.get(endedKey(roomId))) !== null) return { ok: false, reason: 'no-room' }
         // Same again: another tab with this seat may have just created it.
         return (await renewSeat()) ? { ok: true } : { ok: false, reason: 'not-invited' }
       }
@@ -105,9 +106,10 @@ export class RoomAccess {
   }
 
   /**
-   * Ends a chat for everyone, for good. True once it's done; false means try again.
+   * Ends a chat for everyone. True once it's done; false means try again.
    * The marker is written first, so there's never a moment when the room is gone but
-   * could be created again. Leftover seats and invites are useless without the room,
+   * could be created again. It lasts a year, long after unused seats have expired, so
+   * nobody could be led back into a chat with the same key. Leftover seats and invites are useless without the room,
    * and expire on their own.
    */
   async end(roomId: string): Promise<boolean> {

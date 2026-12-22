@@ -346,7 +346,10 @@ end.addEventListener('click', () => {
   window.clearTimeout(endTimer)
   end.disabled = true
   end.textContent = 'Ending…'
-  ws.send(JSON.stringify({ type: 'end' }))
+  // After any message still being encrypted, so a last message sent just before still arrives.
+  outgoing = outgoing.then(() => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'end' }))
+  })
   // When it works, the relay answers everyone, us included, with "This chat has ended."
   endTimer = window.setTimeout(() => {
     resetEnd()

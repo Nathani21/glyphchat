@@ -119,13 +119,22 @@ describe('MemoryStore atomic steps', () => {
     expect(await store.get('seat2')).toBeNull()
   })
 
-  it('setPairIfAbsent stores both keys the first time only', async () => {
+  it('setPairUnlessBlocked stores both keys the first time only', async () => {
     const { store } = storeWithClock()
     const room = { key: 'room', value: 'open', ttlSeconds: 60 }
-    expect(await store.setPairIfAbsent(room, { key: 'seat1', value: '1', ttlSeconds: 60 })).toBe(true)
+    expect(await store.setPairUnlessBlocked('ended', room, { key: 'seat1', value: '1', ttlSeconds: 60 })).toBe(true)
     expect(await store.get('seat1')).toBe('1')
-    expect(await store.setPairIfAbsent(room, { key: 'seat2', value: '1', ttlSeconds: 60 })).toBe(false)
+    expect(await store.setPairUnlessBlocked('ended', room, { key: 'seat2', value: '1', ttlSeconds: 60 })).toBe(false)
     expect(await store.get('seat2')).toBeNull()
+  })
+
+  it('setPairUnlessBlocked stores nothing while the blocker exists', async () => {
+    const { store } = storeWithClock()
+    await store.set('ended', '1', 60)
+    const room = { key: 'room', value: 'open', ttlSeconds: 60 }
+    expect(await store.setPairUnlessBlocked('ended', room, { key: 'seat', value: '1', ttlSeconds: 60 })).toBe(false)
+    expect(await store.get('room')).toBeNull()
+    expect(await store.get('seat')).toBeNull()
   })
 
   it('setIfAbsentWhileExists stores only while the guard key exists, and only once', async () => {
@@ -142,7 +151,7 @@ describe('MemoryStore atomic steps', () => {
     const { store } = storeWithClock()
     await expect(store.transfer('a', 'b', '1', 0)).rejects.toThrow(RangeError)
     await expect(
-      store.setPairIfAbsent({ key: 'a', value: '1', ttlSeconds: 60 }, { key: 'b', value: '1', ttlSeconds: -1 }),
+      store.setPairUnlessBlocked('ended', { key: 'a', value: '1', ttlSeconds: 60 }, { key: 'b', value: '1', ttlSeconds: -1 }),
     ).rejects.toThrow(RangeError)
   })
 })
