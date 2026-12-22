@@ -341,8 +341,14 @@ end.addEventListener('click', () => {
     endTimer = window.setTimeout(resetEnd, 5000)
     return
   }
+  const waited = performance.now() - askedAt
   // The second half of a double-click isn't a decision.
-  if (performance.now() - askedAt < 600) return
+  if (waited < 600) return
+  // If the page froze, this click can run before the timer that should have reset the button.
+  if (waited >= 5000) {
+    resetEnd()
+    return
+  }
   window.clearTimeout(endTimer)
   end.disabled = true
   end.textContent = 'Ending…'
