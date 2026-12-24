@@ -42,6 +42,9 @@ reviews:
       instructions: >-
         Pure logic. Reads the room key from the invite link's #fragment. The key
         must never be sent to the relay, logged, or stored outside the fragment.
+    - path: "src/history.ts"
+      instructions: >-
+        Pure logic. Must not touch the DOM. Tested in src/history.test.ts.
     - path: "src/protocol.ts"
       instructions: >-
         Pure logic. Everything from the relay is untrusted. Chat messages arrive
@@ -54,8 +57,8 @@ reviews:
     - path: "server/src/store.ts"
       instructions: >-
         Pure logic. MemoryStore must behave like Redis for these commands
-        (GET, SET EX, SET NX EX, GETDEL, DEL), including expiry. Tests use an
-        injected clock.
+        (GET, SET EX, SET NX EX, GETDEL, DEL, RPUSH, LTRIM, LRANGE), including
+        expiry. Tests use an injected clock.
     - path: "server/src/upstash.ts"
       instructions: >-
         Thin adapter only. Credentials come from the environment and must never
@@ -65,8 +68,10 @@ reviews:
         Security-critical. Invites must work exactly once, swapped for a seat in
         one atomic step (transfer); rooms are created with their first seat in
         one step (setPairUnlessBlocked); a retry with the same seat must succeed;
-        touch must never recreate an ended room (EXPIRE). Only hashes of tokens
-        are stored. Storage errors become "unavailable", never exceptions.
+        saveMessage must never recreate an ended room, and end must delete its
+        messages. Only hashes of tokens and encrypted messages are stored.
+        Anyone invited may read the saved messages (by design). Storage errors
+        become a result ("unavailable", "unknown", null), never exceptions.
         Any joined member may add invites; re-registering a token equals
         making a new invite and is not a bypass. Any joined member may end the
         chat for everyone (by design). An ended chat must not be created again
@@ -74,7 +79,8 @@ reviews:
     - path: "server/src/index.ts"
       instructions: >-
         Treat every incoming message, header and URL as untrusted. The server
-        only relays: it must never log or store message text.
+        relays encrypted messages and saves them only through access.ts. It must
+        never log message text.
     - path: ".github/workflows/**"
       instructions: >-
         The job must stay named "test", because branch protection requires that check.

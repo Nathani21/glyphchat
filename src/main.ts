@@ -1,9 +1,10 @@
 import '@fontsource/vt323/400.css'
 import './style.css'
 import { decryptText, deriveRoomId, encodeKey, encryptText, generateKeyBytes, importKey } from './cipher'
+import { mergeOrder } from './history'
 import { checkMessageText, isBigEmoji, prepareMessage, type Message } from './messages'
 import { EMOJI_GROUPS, insertEmoji } from './picker'
-import { parseServerMessage, reconnectDelay, type RefusalReason } from './protocol'
+import { parseServerMessage, reconnectDelay, type EncryptedMessage, type RefusalReason } from './protocol'
 import { TOKEN_PATTERN, inviteFromHash, inviteLink, keyFromHash, makeToken } from './room'
 
 const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || 'ws://localhost:8080'
@@ -32,6 +33,13 @@ const inviteCopy = getElement<HTMLButtonElement>('invite-copy')
 const inviteDone = getElement<HTMLButtonElement>('invite-done')
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+
+/** Just the time for today's messages; the date too for older ones. */
+function formatTime(sentAt: Date): string {
+  const today = sentAt.toDateString() === new Date().toDateString()
+  return (today ? timeFormat : dayFormat).format(sentAt)
+}
 
 /* Room, key and seat */
 
@@ -113,9 +121,14 @@ function clearError(): void {
   input.removeAttribute('aria-invalid')
 }
 
-function addMessage(message: Message, mine: boolean): HTMLLIElement {
+// Every message on screen, by id, so one that's both saved and delivered live shows once.
+const shown = new Map<string, HTMLLIElement>()
+
+/** Builds a message's element and remembers it, without putting it on the page. */
+function createMessage(message: Message, mine: boolean): HTMLLIElement {
   const item = document.createElement('li')
-  item.className = `message ${mine ? 'mine' : 'theirs'} arrive${isBigEmoji(message.text) ? ' big' : ''}`
+  item.className = `message ${mine ? 'mine' : 'theirs'}${isBigEmoji(message.text) ? ' big' : ''}`
+  item.dataset.id = message.id
 
   const text = document.createElement('span')
   text.className = 'message-text'
@@ -124,9 +137,17 @@ function addMessage(message: Message, mine: boolean): HTMLLIElement {
   const time = document.createElement('time')
   time.className = 'message-time'
   time.dateTime = message.sentAt.toISOString()
-  time.textContent = timeFormat.format(message.sentAt)
+  time.textContent = formatTime(message.sentAt)
 
   item.append(text, time)
+  shown.set(message.id, item)
+  return item
+}
+
+/** Adds a new message at the bottom. */
+function addMessage(message: Message, mine: boolean): HTMLLIElement {
+  const item = createMessage(message, mine)
+  item.classList.add('arrive')
   list.append(item)
   empty.hidden = true
   item.scrollIntoView({ block: 'end' })
@@ -146,12 +167,42 @@ function markFailed(item: HTMLLIElement): void {
 let incoming: Promise<void> = Promise.resolve()
 let outgoing: Promise<void> = Promise.resolve()
 
-async function receive(id: string, envelope: string, sentAt: Date): Promise<void> {
+/** Decrypts one message and checks it follows the rules. null means drop it. */
+async function open({ id, envelope, sentAt }: EncryptedMessage): Promise<Message | null> {
   const decrypted = await decryptText(roomKey, envelope)
-  if (!decrypted.ok) return // Not readable with this room's key: drop it.
+  if (!decrypted.ok) return null // Not readable with this room's key.
   const check = checkMessageText(decrypted.text)
-  if (!check.ok) return // Someone bypassed their app's rules: drop it.
-  addMessage({ id, text: check.text, sentAt }, false)
+  if (!check.ok) return null // Someone bypassed their app's rules.
+  return { id, text: check.text, sentAt }
+}
+
+async function receive(encrypted: EncryptedMessage): Promise<void> {
+  const message = await open(encrypted)
+  if (message && !shown.has(message.id)) addMessage(message, false)
+}
+
+/** Adds saved messages that aren't on screen yet, each in its place. */
+async function receiveHistory(saved: (EncryptedMessage & { mine: boolean })[]): Promise<void> {
+  const opened = await Promise.all(saved.map(async (entry) => ({ message: await open(entry), mine: entry.mine })))
+  const before = [...list.querySelectorAll<HTMLLIElement>('.message')].map((item) => item.dataset.id ?? '')
+  const ids: string[] = []
+  let added = false
+  for (const { message, mine } of opened) {
+    if (!message) continue
+    ids.push(message.id)
+    if (shown.has(message.id)) continue
+    createMessage(message, mine)
+    added = true
+  }
+  if (!added) return
+  const order = mergeOrder(before, ids)
+  order.forEach((id, index) => {
+    const item = shown.get(id)
+    // Only moves what's out of place, so messages already on screen don't blink again.
+    if (item && list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null)
+  })
+  empty.hidden = true
+  list.lastElementChild?.scrollIntoView({ block: 'end' })
 }
 
 let socket: WebSocket | null = null
@@ -177,8 +228,9 @@ function connect(): void {
     const message = parseServerMessage(event.data)
     if (!message) return
     if (message.type === 'message') {
-      const { id, envelope, sentAt } = message
-      incoming = incoming.then(() => receive(id, envelope, sentAt))
+      incoming = incoming.then(() => receive(message))
+    } else if (message.type === 'history') {
+      incoming = incoming.then(() => receiveHistory(message.messages))
     } else if (message.type === 'invited') {
       if (message.token === pendingInvite) showInvite(message.token)
     } else if (message.type === 'joined') {
@@ -237,7 +289,7 @@ form.addEventListener('submit', (event) => {
   input.value = ''
   setPickerOpen(false)
 
-  const { text } = result.message
+  const { id, text } = result.message
   outgoing = outgoing
     .then(async () => {
       const envelope = await encryptText(roomKey, text)
@@ -247,7 +299,7 @@ form.addEventListener('submit', (event) => {
         markFailed(item)
         return
       }
-      ws.send(JSON.stringify({ type: 'send', text: envelope }))
+      ws.send(JSON.stringify({ type: 'send', id, text: envelope }))
     })
     .catch(() => markFailed(item))
 })

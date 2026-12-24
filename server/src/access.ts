@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { RefusalReason } from './rooms.ts'
+import type { HistoryMessage, RefusalReason } from './rooms.ts'
 import { MAX_TTL_SECONDS, type KeyValueStore } from './store.ts'
 
 /** A chat ends after this long without messages. */
@@ -9,6 +9,9 @@ export const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60
 /** A seat lasts this long after its last use. */
 export const SEAT_TTL_SECONDS = 30 * 24 * 60 * 60
 
+/** Most messages kept per chat; older ones are dropped. */
+export const HISTORY_LIMIT = 100
+
 /** The seat token is made by the device and saved there before joining, so retries reuse it. */
 export type JoinRequest = { seat: string; invite: string | null; create: boolean }
 export type JoinResult = { ok: true } | { ok: false; reason: RefusalReason }
@@ -17,12 +20,16 @@ export type RoomState = 'open' | 'ended' | 'unknown'
 /** 'ended' means the chat is gone, so a new one is needed; 'failed' means try again. */
 export type InviteResult = 'added' | 'ended' | 'failed'
 
+/** One message as the relay keeps it. `text` is encrypted by the app; the relay can't read it. */
+export type StoredMessage = { id: string; text: string; sentAt: string }
+
 /** Keys hold a hash of each token, so someone reading the database still can't join. */
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('base64url')
 }
 
 const roomKey = (roomId: string) => `room:${roomId}`
+const historyKey = (roomId: string) => `history:${roomId}`
 const endedKey = (roomId: string) => `ended:${roomId}`
 const seatKey = (roomId: string, seat: string) => `seat:${roomId}:${hashToken(seat)}`
 const inviteKey = (roomId: string, invite: string) => `invite:${roomId}:${hashToken(invite)}`
@@ -94,19 +101,41 @@ export class RoomAccess {
   }
 
   /**
-   * Pushes an open room's deadline back by ROOM_TTL_SECONDS and says whether it's still open.
-   * Uses EXPIRE, which never recreates a room that has already ended.
+   * Saves one encrypted message, pushes the chat's deadline back, and says whether the chat
+   * is still open: all in one atomic step, so an ended chat never gets a message.
    */
-  async touch(roomId: string): Promise<RoomState> {
+  async saveMessage(roomId: string, seat: string, message: StoredMessage): Promise<RoomState> {
+    const { id, text, sentAt } = message
+    const saved = JSON.stringify({ id, text, sentAt, from: hashToken(seat) })
     try {
-      return (await this.#store.expire(roomKey(roomId), ROOM_TTL_SECONDS)) ? 'open' : 'ended'
+      const open = await this.#store.appendWhileExists(
+        roomKey(roomId),
+        historyKey(roomId),
+        saved,
+        HISTORY_LIMIT,
+        ROOM_TTL_SECONDS,
+      )
+      return open ? 'open' : 'ended'
     } catch {
       return 'unknown'
     }
   }
 
+  /** The chat's saved messages, oldest first, marked with which ones this seat sent. null if storage failed. */
+  async history(roomId: string, seat: string): Promise<HistoryMessage[] | null> {
+    try {
+      const me = hashToken(seat)
+      return (await this.#store.list(historyKey(roomId))).map((saved) => {
+        const { id, text, sentAt, from } = JSON.parse(saved) as StoredMessage & { from: string }
+        return { id, text, sentAt, mine: from === me }
+      })
+    } catch {
+      return null
+    }
+  }
+
   /**
-   * Ends a chat for everyone. True once it's done; false means try again.
+   * Ends a chat for everyone and deletes its messages. True once it's done; false means try again.
    * The marker is written first, so there's never a moment when the room is gone but
    * could be created again. It lasts a year, long after unused seats have expired, so
    * nobody could be led back into a chat with the same key. Leftover seats and invites are useless without the room,
@@ -115,7 +144,7 @@ export class RoomAccess {
   async end(roomId: string): Promise<boolean> {
     try {
       await this.#store.set(endedKey(roomId), '1', MAX_TTL_SECONDS)
-      await this.#store.delete(roomKey(roomId))
+      await this.#store.delete(roomKey(roomId), historyKey(roomId))
       return true
     } catch {
       return false

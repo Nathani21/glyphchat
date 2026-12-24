@@ -12,7 +12,8 @@ export interface KeyValueStore {
   setIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean>
   /** Returns the value and deletes it in one step (null if missing), so it can be used only once. */
   getAndDelete(key: string): Promise<string | null>
-  delete(key: string): Promise<void>
+  /** Deletes keys of any kind, all in one atomic step. */
+  delete(...keys: string[]): Promise<void>
   /** Renews the expiry of a key that exists. False, and nothing stored, if it's missing. */
   expire(key: string, ttlSeconds: number): Promise<boolean>
   /**
@@ -32,6 +33,20 @@ export interface KeyValueStore {
    * Adds an invite only while its room is open.
    */
   setIfAbsentWhileExists(guardKey: string, entry: Entry): Promise<'stored' | 'taken' | 'missing'>
+  /**
+   * In one atomic step: if `guardKey` exists, adds `value` to the end of a list, keeps only
+   * the newest `maxLength`, and renews both expiries. False (nothing stored) if the guard is
+   * gone. Saves a message only while its room is open.
+   */
+  appendWhileExists(
+    guardKey: string,
+    listKey: string,
+    value: string,
+    maxLength: number,
+    ttlSeconds: number,
+  ): Promise<boolean>
+  /** Everything in a list, oldest first. Empty if it's missing. */
+  list(key: string): Promise<string[]>
 }
 
 /** One key to store, with its value and expiry. */
@@ -76,6 +91,7 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): 
  */
 export class MemoryStore implements KeyValueStore {
   readonly #entries = new Map<string, { value: string; expiresAt: number }>()
+  readonly #lists = new Map<string, { values: string[]; expiresAt: number }>()
   readonly #now: () => number
 
   constructor(now: () => number = Date.now) {
@@ -114,7 +130,7 @@ export class MemoryStore implements KeyValueStore {
     return value
   }
 
-  // The three methods below run without any await in between their steps, so in
+  // The methods below run without any await in between their steps, so in
   // single-threaded JavaScript they're atomic, like the Redis scripts in upstash.ts.
 
   async expire(key: string, ttlSeconds: number): Promise<boolean> {
@@ -149,7 +165,41 @@ export class MemoryStore implements KeyValueStore {
     this.#entries.set(entry.key, { value: entry.value, expiresAt: this.#now() + entry.ttlSeconds * 1000 })
     return 'stored'
   }
-  async delete(key: string): Promise<void> {
-    this.#entries.delete(key)
+
+  async appendWhileExists(
+    guardKey: string,
+    listKey: string,
+    value: string,
+    maxLength: number,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    assertTtl(ttlSeconds)
+    const guard = this.#read(guardKey)
+    if (guard === null) return false
+    const expiresAt = this.#now() + ttlSeconds * 1000
+    this.#entries.set(guardKey, { value: guard, expiresAt })
+    this.#lists.set(listKey, { values: [...this.#readList(listKey), value].slice(-maxLength), expiresAt })
+    return true
+  }
+
+  #readList(key: string): string[] {
+    const list = this.#lists.get(key)
+    if (!list) return []
+    if (list.expiresAt <= this.#now()) {
+      this.#lists.delete(key)
+      return []
+    }
+    return list.values
+  }
+
+  async list(key: string): Promise<string[]> {
+    return [...this.#readList(key)]
+  }
+
+  async delete(...keys: string[]): Promise<void> {
+    for (const key of keys) {
+      this.#entries.delete(key)
+      this.#lists.delete(key)
+    }
   }
 }

@@ -1,9 +1,6 @@
 /**
- * Longest message text accepted, in UTF-16 code units. The app sends plain emoji
- * today; the planned encrypted format ("v1.<iv>.<ciphertext>" in base64url, about
- * 4/3 the size of the bytes plus a 16-byte tag) is longer, so the limit is raised
- * ahead of it. The app only caps emoji count, not text length, so a message padded
- * with thousands of spaces can still exceed this and is rejected here.
+ * Longest encrypted message accepted, in UTF-16 code units. The app's own limits keep
+ * real messages well under this.
  */
 export const MAX_TEXT_LENGTH = 4096
 /** Largest WebSocket frame accepted, in bytes. */
@@ -29,21 +26,28 @@ export const JOIN_TIMEOUT_MS = 10_000
 /** Invite and seat tokens: 16 random bytes in base64url, 22 characters. */
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/
 
+/** Message ids: a UUID made by the sender's app, so its own screen and the saved copy match. */
+export const MESSAGE_ID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
 /** Why a connection can be turned away. */
 export type RefusalReason = 'invite-used' | 'no-room' | 'not-invited' | 'unavailable' | 'full'
 
 /** Everything a browser can send, after checking. */
 export type ClientMessage =
-  | { type: 'send'; text: string }
+  | { type: 'send'; id: string | null; text: string }
   | { type: 'join'; seat: string; invite: string | null; create: boolean }
   | { type: 'invite'; token: string }
   | { type: 'end' }
+
+/** One saved message, as sent to someone who (re)joins. `mine` marks the ones they sent. */
+export type HistoryMessage = { id: string; text: string; sentAt: string; mine: boolean }
 
 /** Everything the server can send to a browser. */
 export type ServerMessage =
   | { type: 'message'; id: string; text: string; sentAt: string }
   | { type: 'presence'; count: number }
   | { type: 'joined' }
+  | { type: 'history'; messages: HistoryMessage[] }
   | { type: 'invited'; token: string }
   | { type: 'refused'; reason: RefusalReason }
   | { type: 'error'; error: string }
@@ -93,7 +97,12 @@ export function parseClientMessage(raw: string): ParseResult {
       if (text.length > MAX_TEXT_LENGTH) {
         return { ok: false, error: 'Message is too long.' }
       }
-      return { ok: true, message: { type: 'send', text } }
+      // Missing from tabs opened before history existed: the relay then makes an id itself.
+      const id = value.id ?? null
+      if (id !== null && (typeof id !== 'string' || !MESSAGE_ID_PATTERN.test(id))) {
+        return { ok: false, error: 'Bad message id.' }
+      }
+      return { ok: true, message: { type: 'send', id, text } }
     }
     case 'join': {
       const { seat } = value
