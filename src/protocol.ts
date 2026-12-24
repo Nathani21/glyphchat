@@ -7,8 +7,8 @@ export const MAX_ENVELOPE_LENGTH = 4096
 export const REFUSAL_REASONS = ['invite-used', 'no-room', 'not-invited', 'unavailable', 'full'] as const
 export type RefusalReason = (typeof REFUSAL_REASONS)[number]
 
-/** One message from the relay, still encrypted. */
-export type EncryptedMessage = { id: string; envelope: string; sentAt: Date }
+/** One message from the relay, still encrypted. `mine` is true if this browser sent it, maybe from another tab. */
+export type EncryptedMessage = { id: string; envelope: string; sentAt: Date; mine: boolean }
 
 /** Most saved messages read from one reply (matches HISTORY_LIMIT in server/src/access.ts). */
 export const MAX_HISTORY = 100
@@ -16,7 +16,8 @@ export const MAX_HISTORY = 100
 /** Everything the relay can send, after checking its shape. */
 export type ServerMessage =
   | ({ type: 'message' } & EncryptedMessage)
-  | { type: 'history'; messages: (EncryptedMessage & { mine: boolean })[] }
+  | { type: 'history'; messages: EncryptedMessage[] }
+  | { type: 'history-failed' }
   | { type: 'presence'; count: number }
   | { type: 'joined' }
   | { type: 'invited'; token: string }
@@ -29,7 +30,7 @@ function parseEncrypted(value: Record<string, unknown>): EncryptedMessage | null
   if (text.length > MAX_ENVELOPE_LENGTH) return null
   const date = new Date(sentAt)
   if (Number.isNaN(date.getTime())) return null
-  return { id, envelope: text, sentAt: date }
+  return { id, envelope: text, sentAt: date, mine: value.mine === true }
 }
 
 /**
@@ -57,12 +58,13 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       // One bad entry is skipped, so it can't hide the rest.
       const messages = value.messages.slice(-MAX_HISTORY).flatMap((entry: unknown) => {
         if (typeof entry !== 'object' || entry === null) return []
-        const record = entry as Record<string, unknown>
-        const message = parseEncrypted(record)
-        return message ? [{ ...message, mine: record.mine === true }] : []
+        const message = parseEncrypted(entry as Record<string, unknown>)
+        return message ? [message] : []
       })
       return { type: 'history', messages }
     }
+    case 'history-failed':
+      return { type: 'history-failed' }
     case 'presence': {
       const { count } = value
       if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) return null

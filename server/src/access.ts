@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { HistoryMessage, RefusalReason } from './rooms.ts'
+import type { RefusalReason, RelayedMessage } from './rooms.ts'
 import { MAX_TTL_SECONDS, type KeyValueStore } from './store.ts'
 
 /** A chat ends after this long without messages. */
@@ -122,7 +122,7 @@ export class RoomAccess {
   }
 
   /** The chat's saved messages, oldest first, marked with which ones this seat sent. null if storage failed. */
-  async history(roomId: string, seat: string): Promise<HistoryMessage[] | null> {
+  async history(roomId: string, seat: string): Promise<RelayedMessage[] | null> {
     try {
       const me = hashToken(seat)
       return (await this.#store.list(historyKey(roomId))).map((saved) => {

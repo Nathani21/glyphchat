@@ -90,15 +90,16 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): 
  * everything on restart. The clock is passed in so tests can be exact.
  */
 export class MemoryStore implements KeyValueStore {
-  readonly #entries = new Map<string, { value: string; expiresAt: number }>()
-  readonly #lists = new Map<string, { values: string[]; expiresAt: number }>()
+  // One map for both kinds of value, because in Redis a key holds one or the other.
+  readonly #entries = new Map<string, { value: string | string[]; expiresAt: number }>()
   readonly #now: () => number
 
   constructor(now: () => number = Date.now) {
     this.#now = now
   }
 
-  #read(key: string): string | null {
+  /** Whatever a key holds, or null if it's missing or expired. */
+  #read(key: string): string | string[] | null {
     const entry = this.#entries.get(key)
     if (!entry) return null
     if (entry.expiresAt <= this.#now()) {
@@ -108,24 +109,42 @@ export class MemoryStore implements KeyValueStore {
     return entry.value
   }
 
+  /** Like Redis, refuses to read a list as plain text. */
+  #readText(key: string): string | null {
+    const value = this.#read(key)
+    if (Array.isArray(value)) throw new Error(`WRONGTYPE: ${key} holds a list`)
+    return value
+  }
+
+  /** Like Redis, refuses to read plain text as a list. */
+  #readList(key: string): string[] {
+    const value = this.#read(key)
+    if (typeof value === 'string') throw new Error(`WRONGTYPE: ${key} holds text`)
+    return value ?? []
+  }
+
+  #write(key: string, value: string | string[], ttlSeconds: number): void {
+    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+  }
+
   async get(key: string): Promise<string | null> {
-    return this.#read(key)
+    return this.#readText(key)
   }
 
   async set(key: string, value: string, ttlSeconds: number): Promise<void> {
     assertTtl(ttlSeconds)
-    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    this.#write(key, value, ttlSeconds)
   }
 
   async setIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean> {
     assertTtl(ttlSeconds)
     if (this.#read(key) !== null) return false
-    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    this.#write(key, value, ttlSeconds)
     return true
   }
 
   async getAndDelete(key: string): Promise<string | null> {
-    const value = this.#read(key)
+    const value = this.#readText(key)
     this.#entries.delete(key)
     return value
   }
@@ -137,7 +156,7 @@ export class MemoryStore implements KeyValueStore {
     assertTtl(ttlSeconds)
     const value = this.#read(key)
     if (value === null) return false
-    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    this.#write(key, value, ttlSeconds)
     return true
   }
 
@@ -145,7 +164,7 @@ export class MemoryStore implements KeyValueStore {
     assertTtl(ttlSeconds)
     if (this.#read(fromKey) === null) return false
     this.#entries.delete(fromKey)
-    this.#entries.set(toKey, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    this.#write(toKey, value, ttlSeconds)
     return true
   }
 
@@ -153,8 +172,8 @@ export class MemoryStore implements KeyValueStore {
     assertTtl(first.ttlSeconds)
     assertTtl(second.ttlSeconds)
     if (this.#read(blockerKey) !== null || this.#read(first.key) !== null) return false
-    this.#entries.set(first.key, { value: first.value, expiresAt: this.#now() + first.ttlSeconds * 1000 })
-    this.#entries.set(second.key, { value: second.value, expiresAt: this.#now() + second.ttlSeconds * 1000 })
+    this.#write(first.key, first.value, first.ttlSeconds)
+    this.#write(second.key, second.value, second.ttlSeconds)
     return true
   }
 
@@ -162,7 +181,7 @@ export class MemoryStore implements KeyValueStore {
     assertTtl(entry.ttlSeconds)
     if (this.#read(guardKey) === null) return 'missing'
     if (this.#read(entry.key) !== null) return 'taken'
-    this.#entries.set(entry.key, { value: entry.value, expiresAt: this.#now() + entry.ttlSeconds * 1000 })
+    this.#write(entry.key, entry.value, entry.ttlSeconds)
     return 'stored'
   }
 
@@ -176,20 +195,9 @@ export class MemoryStore implements KeyValueStore {
     assertTtl(ttlSeconds)
     const guard = this.#read(guardKey)
     if (guard === null) return false
-    const expiresAt = this.#now() + ttlSeconds * 1000
-    this.#entries.set(guardKey, { value: guard, expiresAt })
-    this.#lists.set(listKey, { values: [...this.#readList(listKey), value].slice(-maxLength), expiresAt })
+    this.#write(guardKey, guard, ttlSeconds)
+    this.#write(listKey, [...this.#readList(listKey), value].slice(-maxLength), ttlSeconds)
     return true
-  }
-
-  #readList(key: string): string[] {
-    const list = this.#lists.get(key)
-    if (!list) return []
-    if (list.expiresAt <= this.#now()) {
-      this.#lists.delete(key)
-      return []
-    }
-    return list.values
   }
 
   async list(key: string): Promise<string[]> {
@@ -197,9 +205,6 @@ export class MemoryStore implements KeyValueStore {
   }
 
   async delete(...keys: string[]): Promise<void> {
-    for (const key of keys) {
-      this.#entries.delete(key)
-      this.#lists.delete(key)
-    }
+    for (const key of keys) this.#entries.delete(key)
   }
 }

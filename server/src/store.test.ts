@@ -158,6 +158,17 @@ describe('MemoryStore atomic steps', () => {
     expect(await store.list('list')).toEqual([])
   })
 
+  it('treats text and lists as one set of keys, like Redis', async () => {
+    const { store } = storeWithClock()
+    await store.set('room', 'open', 60)
+    await store.appendWhileExists('room', 'list', 'a', 3, 60)
+    expect(await store.setIfAbsent('list', 'x', 60)).toBe(false)
+    await expect(store.get('list')).rejects.toThrow('WRONGTYPE')
+    await expect(store.list('room')).rejects.toThrow('WRONGTYPE')
+    await store.set('list', 'x', 60)
+    expect(await store.get('list')).toBe('x')
+  })
+
   it('delete removes several keys at once, including lists', async () => {
     const { store } = storeWithClock()
     await store.set('room', 'open', 60)

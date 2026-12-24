@@ -178,11 +178,11 @@ async function open({ id, envelope, sentAt }: EncryptedMessage): Promise<Message
 
 async function receive(encrypted: EncryptedMessage): Promise<void> {
   const message = await open(encrypted)
-  if (message && !shown.has(message.id)) addMessage(message, false)
+  if (message && !shown.has(message.id)) addMessage(message, encrypted.mine)
 }
 
 /** Adds saved messages that aren't on screen yet, each in its place. */
-async function receiveHistory(saved: (EncryptedMessage & { mine: boolean })[]): Promise<void> {
+async function receiveHistory(saved: EncryptedMessage[]): Promise<void> {
   const opened = await Promise.all(saved.map(async (entry) => ({ message: await open(entry), mine: entry.mine })))
   const before = [...list.querySelectorAll<HTMLLIElement>('.message')].map((item) => item.dataset.id ?? '')
   const ids: string[] = []
@@ -195,7 +195,7 @@ async function receiveHistory(saved: (EncryptedMessage & { mine: boolean })[]): 
     added = true
   }
   if (!added) return
-  const order = mergeOrder(before, ids)
+  const order = mergeOrder(before, ids, shownAtJoin)
   order.forEach((id, index) => {
     const item = shown.get(id)
     // Only moves what's out of place, so messages already on screen don't blink again.
@@ -207,6 +207,8 @@ async function receiveHistory(saved: (EncryptedMessage & { mine: boolean })[]): 
 
 let socket: WebSocket | null = null
 let joined = false
+// How many messages were on screen when this connection joined; later ones are newer than any saved before.
+let shownAtJoin = 0
 // Set when the relay turns us away for good (used invite, ended chat, …): no more reconnecting.
 let stopped = false
 let attempt = 0
@@ -231,10 +233,14 @@ function connect(): void {
       incoming = incoming.then(() => receive(message))
     } else if (message.type === 'history') {
       incoming = incoming.then(() => receiveHistory(message.messages))
+    } else if (message.type === 'history-failed') {
+      // Unlike 'error', this isn't about an invite or ending the chat, so those carry on.
+      showError("Earlier messages couldn't be loaded. Refresh to try again.")
     } else if (message.type === 'invited') {
       if (message.token === pendingInvite) showInvite(message.token)
     } else if (message.type === 'joined') {
       joined = true
+      shownAtJoin = list.children.length
       if (invite !== null) {
         // The invite is used up: take it out of the address bar so it isn't passed on.
         invite = null

@@ -39,15 +39,16 @@ export type ClientMessage =
   | { type: 'invite'; token: string }
   | { type: 'end' }
 
-/** One saved message, as sent to someone who (re)joins. `mine` marks the ones they sent. */
-export type HistoryMessage = { id: string; text: string; sentAt: string; mine: boolean }
+/** One message as sent to someone. `mine` is true if their own seat sent it, maybe from another tab. */
+export type RelayedMessage = { id: string; text: string; sentAt: string; mine: boolean }
 
 /** Everything the server can send to a browser. */
 export type ServerMessage =
-  | { type: 'message'; id: string; text: string; sentAt: string }
+  | ({ type: 'message' } & RelayedMessage)
   | { type: 'presence'; count: number }
   | { type: 'joined' }
-  | { type: 'history'; messages: HistoryMessage[] }
+  | { type: 'history'; messages: RelayedMessage[] }
+  | { type: 'history-failed' }
   | { type: 'invited'; token: string }
   | { type: 'refused'; reason: RefusalReason }
   | { type: 'error'; error: string }

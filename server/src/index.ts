@@ -27,6 +27,8 @@ const ALLOWED_ORIGINS = new Set(
 )
 
 const rooms = new RoomRegistry<WebSocket>()
+/** Each joined connection's seat. Tabs in one browser share a seat, so they share "my messages". */
+const seats = new WeakMap<WebSocket, string>()
 
 /** Most messages one sender may have waiting to be relayed. More are refused, so a slow store can't pile up memory. */
 const MAX_PENDING_MESSAGES = 10
@@ -129,8 +131,6 @@ wss.on('connection', (socket, request) => {
   // a join is the only thing it may send.
   let joined = false
   let joining = false
-  // This device's seat, set once it has joined: marks which saved messages are its own.
-  let seat = ''
   const joinTimer = setTimeout(() => {
     if (!joined) socket.close(1008, 'Join timed out')
   }, JOIN_TIMEOUT_MS)
@@ -156,14 +156,14 @@ wss.on('connection', (socket, request) => {
     if (reservation.cancelled) return refuse('no-room')
     if (!rooms.join(roomId, socket)) return refuse('full')
     joined = true
-    seat = joinRequest.seat
+    seats.set(socket, joinRequest.seat)
     clearTimeout(joinTimer)
     send(socket, { type: 'joined' })
     broadcastPresence(roomId)
     // Read after joining: messages are saved before they're relayed, so each one is in this
     // list or arrives live. Some may do both; the app matches them by id.
-    const messages = await access.history(roomId, seat)
-    if (messages === null) send(socket, { type: 'error', error: "Earlier messages couldn't be loaded." })
+    const messages = await access.history(roomId, joinRequest.seat)
+    if (messages === null) send(socket, { type: 'history-failed' })
     else if (messages.length > 0) send(socket, { type: 'history', messages })
   }
 
@@ -227,13 +227,15 @@ wss.on('connection', (socket, request) => {
           return
         }
         const { text } = message
+        const seat = seats.get(socket) ?? ''
         const saved = { id: message.id ?? randomUUID(), text, sentAt: new Date().toISOString() }
         // Saved before it's relayed. Also finds out whether the chat has already ended.
         const state = await access.saveMessage(roomId, seat, saved)
         if (state === 'ended') return endRoom(roomId)
         // 'unknown' means storage didn't answer: deliver anyway rather than silently drop the message.
-        const outgoing: ServerMessage = { type: 'message', ...saved }
-        for (const peer of rooms.others(roomId, socket)) send(peer, outgoing)
+        for (const peer of rooms.others(roomId, socket)) {
+          send(peer, { type: 'message', ...saved, mine: seats.get(peer) === seat })
+        }
       })
       // One failure must never stop this sender's later messages.
       .catch(() => {})

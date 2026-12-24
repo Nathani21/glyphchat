@@ -12,7 +12,23 @@ describe('parseServerMessage', () => {
       id: 'm1',
       envelope: ENVELOPE,
       sentAt: new Date(SENT_AT),
+      mine: false,
     })
+  })
+
+  it('reads a live message sent from another tab of this browser', () => {
+    const raw = JSON.stringify({ type: 'message', id: 'm1', text: ENVELOPE, sentAt: SENT_AT, mine: true })
+    expect(parseServerMessage(raw)).toEqual({
+      type: 'message',
+      id: 'm1',
+      envelope: ENVELOPE,
+      sentAt: new Date(SENT_AT),
+      mine: true,
+    })
+  })
+
+  it('reads a failure to load saved messages', () => {
+    expect(parseServerMessage('{"type":"history-failed"}')).toEqual({ type: 'history-failed' })
   })
 
   it('reads saved messages, skipping broken ones', () => {
