@@ -21,10 +21,11 @@ export interface KeyValueStore {
    */
   transfer(fromKey: string, toKey: string, value: string, ttlSeconds: number): Promise<boolean>
   /**
-   * In one atomic step: if `first.key` doesn't exist, stores both entries.
-   * False (nothing stored) if it already existed. Creates a room with its first seat.
+   * In one atomic step: if neither `blockerKey` nor `first.key` exists, stores both entries.
+   * False (nothing stored) otherwise. Creates a room with its first seat, unless that
+   * room was ended.
    */
-  setPairIfAbsent(first: Entry, second: Entry): Promise<boolean>
+  setPairUnlessBlocked(blockerKey: string, first: Entry, second: Entry): Promise<boolean>
   /**
    * In one atomic step: if `guardKey` exists and `entry.key` doesn't, stores the entry.
    * 'missing' if the guard key is gone, 'taken' if the entry's key already exists.
@@ -132,10 +133,10 @@ export class MemoryStore implements KeyValueStore {
     return true
   }
 
-  async setPairIfAbsent(first: Entry, second: Entry): Promise<boolean> {
+  async setPairUnlessBlocked(blockerKey: string, first: Entry, second: Entry): Promise<boolean> {
     assertTtl(first.ttlSeconds)
     assertTtl(second.ttlSeconds)
-    if (this.#read(first.key) !== null) return false
+    if (this.#read(blockerKey) !== null || this.#read(first.key) !== null) return false
     this.#entries.set(first.key, { value: first.value, expiresAt: this.#now() + first.ttlSeconds * 1000 })
     this.#entries.set(second.key, { value: second.value, expiresAt: this.#now() + second.ttlSeconds * 1000 })
     return true

@@ -134,6 +134,13 @@ body::after {
   font-size: 16px;
 }
 
+.room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Status light: blinks while connecting or offline, steady once connected. */
 .status::before {
   content: '';
@@ -170,6 +177,12 @@ body::after {
 
 .pill:hover {
   box-shadow: var(--pop);
+}
+
+/* End chat, waiting for the second click that confirms it. */
+.pill[data-confirm='true'] {
+  color: var(--lcd);
+  background: var(--ink);
 }
 
 /* Invite panel: shows a new invite link once the relay has saved it. */

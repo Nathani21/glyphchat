@@ -91,6 +91,8 @@ function send(socket: WebSocket, message: ServerMessage): void {
 
 /** Tells everyone in a chat that has ended, and disconnects them. */
 function endRoom(roomId: string): void {
+  // Joins still waiting for storage may have been approved just before the end.
+  rooms.cancelReservations(roomId)
   for (const member of rooms.members(roomId)) {
     send(member, { type: 'refused', reason: 'no-room' })
     member.close(1008, 'Chat ended')
@@ -138,16 +140,18 @@ wss.on('connection', (socket, request) => {
 
   async function join(joinRequest: JoinRequest): Promise<void> {
     // Hold a place while storage is checked, so two joins can't both take the last one.
-    if (!rooms.reserve(roomId)) return refuse('full')
+    const reservation = rooms.reserve(roomId)
+    if (!reservation) return refuse('full')
     let outcome: JoinResult
     try {
       outcome = await access.join(roomId, joinRequest)
     } finally {
-      rooms.release(roomId)
+      rooms.release(reservation)
     }
     // If the connection dropped meanwhile, its seat is already stored: the reconnect gets in with it.
     if (socket.readyState !== socket.OPEN) return
     if (!outcome.ok) return refuse(outcome.reason)
+    if (reservation.cancelled) return refuse('no-room')
     if (!rooms.join(roomId, socket)) return refuse('full')
     joined = true
     clearTimeout(joinTimer)
@@ -206,9 +210,15 @@ wss.on('connection', (socket, request) => {
       return
     }
     pending += 1
-    const { text } = message
     relaying = relaying
       .then(async () => {
+        if (message.type === 'end') {
+          // In the same queue as messages, so anything this person sent first still arrives.
+          if (await access.end(roomId)) endRoom(roomId)
+          else send(socket, { type: 'error', error: "The chat couldn't be ended. Try again." })
+          return
+        }
+        const { text } = message
         // Pushes the chat's deadline back, and finds out first whether it has already ended.
         const state = await access.touch(roomId)
         if (state === 'ended') return endRoom(roomId)
