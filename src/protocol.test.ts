@@ -27,6 +27,10 @@ describe('parseServerMessage', () => {
     })
   })
 
+  it('reads an empty list of saved messages', () => {
+    expect(parseServerMessage('{"type":"history","messages":[]}')).toEqual({ type: 'history', messages: [] })
+  })
+
   it('reads a failure to load saved messages', () => {
     expect(parseServerMessage('{"type":"history-failed"}')).toEqual({ type: 'history-failed' })
   })
