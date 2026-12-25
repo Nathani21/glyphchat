@@ -11,6 +11,11 @@ const SET_PAIR_UNLESS_BLOCKED_SCRIPT =
 const SET_IF_ABSENT_WHILE_EXISTS_SCRIPT =
   "if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end " +
   "if redis.call('SET', KEYS[2], ARGV[1], 'NX', 'EX', ARGV[2]) then return 1 end return 0"
+const APPEND_WHILE_EXISTS_SCRIPT =
+  "if redis.call('EXPIRE', KEYS[1], ARGV[3]) == 0 then return 0 end " +
+  "redis.call('RPUSH', KEYS[2], ARGV[1]) " +
+  "redis.call('LTRIM', KEYS[2], -tonumber(ARGV[2]), -1) " +
+  "redis.call('EXPIRE', KEYS[2], ARGV[3]) return 1"
 
 /** KeyValueStore backed by Upstash Redis over its REST API. Every request has a deadline. */
 export class UpstashStore implements KeyValueStore {
@@ -85,7 +90,30 @@ export class UpstashStore implements KeyValueStore {
     return result === 1 ? 'stored' : result === -1 ? 'missing' : 'taken'
   }
 
-  async delete(key: string): Promise<void> {
-    await this.#call('DEL', this.#redis.del(key))
+  async appendWhileExists(
+    guardKey: string,
+    listKey: string,
+    value: string,
+    maxLength: number,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    assertTtl(ttlSeconds)
+    const result = await this.#call(
+      'EVAL append',
+      this.#redis.eval(
+        APPEND_WHILE_EXISTS_SCRIPT,
+        [guardKey, listKey],
+        [value, String(maxLength), String(ttlSeconds)],
+      ),
+    )
+    return result === 1
+  }
+
+  async list(key: string): Promise<string[]> {
+    return this.#call('LRANGE', this.#redis.lrange<string>(key, 0, -1))
+  }
+
+  async delete(...keys: string[]): Promise<void> {
+    await this.#call('DEL', this.#redis.del(...keys))
   }
 }

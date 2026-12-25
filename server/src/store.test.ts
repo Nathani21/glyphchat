@@ -137,6 +137,47 @@ describe('MemoryStore atomic steps', () => {
     expect(await store.get('seat')).toBeNull()
   })
 
+  it('appendWhileExists stores nothing without the guard key', async () => {
+    const { store } = storeWithClock()
+    expect(await store.appendWhileExists('room', 'list', 'a', 3, 60)).toBe(false)
+    expect(await store.list('list')).toEqual([])
+  })
+
+  it('appendWhileExists keeps the newest values in order and renews both keys', async () => {
+    const { store, advance } = storeWithClock()
+    await store.set('room', 'open', 60)
+    for (const value of ['a', 'b', 'c', 'd']) await store.appendWhileExists('room', 'list', value, 3, 60)
+    expect(await store.list('list')).toEqual(['b', 'c', 'd'])
+    advance(50)
+    await store.appendWhileExists('room', 'list', 'e', 3, 60)
+    advance(50)
+    expect(await store.get('room')).toBe('open')
+    expect(await store.list('list')).toEqual(['c', 'd', 'e'])
+    advance(10)
+    expect(await store.get('room')).toBeNull()
+    expect(await store.list('list')).toEqual([])
+  })
+
+  it('treats text and lists as one set of keys, like Redis', async () => {
+    const { store } = storeWithClock()
+    await store.set('room', 'open', 60)
+    await store.appendWhileExists('room', 'list', 'a', 3, 60)
+    expect(await store.setIfAbsent('list', 'x', 60)).toBe(false)
+    await expect(store.get('list')).rejects.toThrow('WRONGTYPE')
+    await expect(store.list('room')).rejects.toThrow('WRONGTYPE')
+    await store.set('list', 'x', 60)
+    expect(await store.get('list')).toBe('x')
+  })
+
+  it('delete removes several keys at once, including lists', async () => {
+    const { store } = storeWithClock()
+    await store.set('room', 'open', 60)
+    await store.appendWhileExists('room', 'list', 'a', 3, 60)
+    await store.delete('room', 'list')
+    expect(await store.get('room')).toBeNull()
+    expect(await store.list('list')).toEqual([])
+  })
+
   it('setIfAbsentWhileExists stores only while the guard key exists, and only once', async () => {
     const { store } = storeWithClock()
     const invite = { key: 'invite', value: '1', ttlSeconds: 60 }

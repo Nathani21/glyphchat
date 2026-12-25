@@ -12,7 +12,8 @@ export interface KeyValueStore {
   setIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean>
   /** Returns the value and deletes it in one step (null if missing), so it can be used only once. */
   getAndDelete(key: string): Promise<string | null>
-  delete(key: string): Promise<void>
+  /** Deletes keys of any kind, all in one atomic step. */
+  delete(...keys: string[]): Promise<void>
   /** Renews the expiry of a key that exists. False, and nothing stored, if it's missing. */
   expire(key: string, ttlSeconds: number): Promise<boolean>
   /**
@@ -32,6 +33,20 @@ export interface KeyValueStore {
    * Adds an invite only while its room is open.
    */
   setIfAbsentWhileExists(guardKey: string, entry: Entry): Promise<'stored' | 'taken' | 'missing'>
+  /**
+   * In one atomic step: if `guardKey` exists, adds `value` to the end of a list, keeps only
+   * the newest `maxLength`, and renews both expiries. False (nothing stored) if the guard is
+   * gone. Saves a message only while its room is open.
+   */
+  appendWhileExists(
+    guardKey: string,
+    listKey: string,
+    value: string,
+    maxLength: number,
+    ttlSeconds: number,
+  ): Promise<boolean>
+  /** Everything in a list, oldest first. Empty if it's missing. */
+  list(key: string): Promise<string[]>
 }
 
 /** One key to store, with its value and expiry. */
@@ -75,14 +90,16 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): 
  * everything on restart. The clock is passed in so tests can be exact.
  */
 export class MemoryStore implements KeyValueStore {
-  readonly #entries = new Map<string, { value: string; expiresAt: number }>()
+  // One map for both kinds of value, because in Redis a key holds one or the other.
+  readonly #entries = new Map<string, { value: string | string[]; expiresAt: number }>()
   readonly #now: () => number
 
   constructor(now: () => number = Date.now) {
     this.#now = now
   }
 
-  #read(key: string): string | null {
+  /** Whatever a key holds, or null if it's missing or expired. */
+  #read(key: string): string | string[] | null {
     const entry = this.#entries.get(key)
     if (!entry) return null
     if (entry.expiresAt <= this.#now()) {
@@ -92,36 +109,54 @@ export class MemoryStore implements KeyValueStore {
     return entry.value
   }
 
+  /** Like Redis, refuses to read a list as plain text. */
+  #readText(key: string): string | null {
+    const value = this.#read(key)
+    if (Array.isArray(value)) throw new Error(`WRONGTYPE: ${key} holds a list`)
+    return value
+  }
+
+  /** Like Redis, refuses to read plain text as a list. */
+  #readList(key: string): string[] {
+    const value = this.#read(key)
+    if (typeof value === 'string') throw new Error(`WRONGTYPE: ${key} holds text`)
+    return value ?? []
+  }
+
+  #write(key: string, value: string | string[], ttlSeconds: number): void {
+    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+  }
+
   async get(key: string): Promise<string | null> {
-    return this.#read(key)
+    return this.#readText(key)
   }
 
   async set(key: string, value: string, ttlSeconds: number): Promise<void> {
     assertTtl(ttlSeconds)
-    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    this.#write(key, value, ttlSeconds)
   }
 
   async setIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean> {
     assertTtl(ttlSeconds)
     if (this.#read(key) !== null) return false
-    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    this.#write(key, value, ttlSeconds)
     return true
   }
 
   async getAndDelete(key: string): Promise<string | null> {
-    const value = this.#read(key)
+    const value = this.#readText(key)
     this.#entries.delete(key)
     return value
   }
 
-  // The three methods below run without any await in between their steps, so in
+  // The methods below run without any await in between their steps, so in
   // single-threaded JavaScript they're atomic, like the Redis scripts in upstash.ts.
 
   async expire(key: string, ttlSeconds: number): Promise<boolean> {
     assertTtl(ttlSeconds)
     const value = this.#read(key)
     if (value === null) return false
-    this.#entries.set(key, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    this.#write(key, value, ttlSeconds)
     return true
   }
 
@@ -129,7 +164,7 @@ export class MemoryStore implements KeyValueStore {
     assertTtl(ttlSeconds)
     if (this.#read(fromKey) === null) return false
     this.#entries.delete(fromKey)
-    this.#entries.set(toKey, { value, expiresAt: this.#now() + ttlSeconds * 1000 })
+    this.#write(toKey, value, ttlSeconds)
     return true
   }
 
@@ -137,8 +172,8 @@ export class MemoryStore implements KeyValueStore {
     assertTtl(first.ttlSeconds)
     assertTtl(second.ttlSeconds)
     if (this.#read(blockerKey) !== null || this.#read(first.key) !== null) return false
-    this.#entries.set(first.key, { value: first.value, expiresAt: this.#now() + first.ttlSeconds * 1000 })
-    this.#entries.set(second.key, { value: second.value, expiresAt: this.#now() + second.ttlSeconds * 1000 })
+    this.#write(first.key, first.value, first.ttlSeconds)
+    this.#write(second.key, second.value, second.ttlSeconds)
     return true
   }
 
@@ -146,10 +181,30 @@ export class MemoryStore implements KeyValueStore {
     assertTtl(entry.ttlSeconds)
     if (this.#read(guardKey) === null) return 'missing'
     if (this.#read(entry.key) !== null) return 'taken'
-    this.#entries.set(entry.key, { value: entry.value, expiresAt: this.#now() + entry.ttlSeconds * 1000 })
+    this.#write(entry.key, entry.value, entry.ttlSeconds)
     return 'stored'
   }
-  async delete(key: string): Promise<void> {
-    this.#entries.delete(key)
+
+  async appendWhileExists(
+    guardKey: string,
+    listKey: string,
+    value: string,
+    maxLength: number,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    assertTtl(ttlSeconds)
+    const guard = this.#read(guardKey)
+    if (guard === null) return false
+    this.#write(guardKey, guard, ttlSeconds)
+    this.#write(listKey, [...this.#readList(listKey), value].slice(-maxLength), ttlSeconds)
+    return true
+  }
+
+  async list(key: string): Promise<string[]> {
+    return [...this.#readList(key)]
+  }
+
+  async delete(...keys: string[]): Promise<void> {
+    for (const key of keys) this.#entries.delete(key)
   }
 }

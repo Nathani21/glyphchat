@@ -35,7 +35,22 @@ describe('parseClientMessage', () => {
   it('accepts a send message', () => {
     expect(parseClientMessage('{"type":"send","text":"😀"}')).toEqual({
       ok: true,
-      message: { type: 'send', text: '😀' },
+      message: { type: 'send', id: null, text: '😀' },
+    })
+  })
+
+  it('keeps a valid message id', () => {
+    const id = '0b9e7d5c-3f1a-4c2e-8d6b-1a2b3c4d5e6f'
+    expect(parseClientMessage(JSON.stringify({ type: 'send', id, text: '😀' }))).toEqual({
+      ok: true,
+      message: { type: 'send', id, text: '😀' },
+    })
+  })
+
+  it.each([{ id: 'short' }, { id: 7 }, { id: '' }])('rejects the message id $id', ({ id }) => {
+    expect(parseClientMessage(JSON.stringify({ type: 'send', id, text: '😀' }))).toEqual({
+      ok: false,
+      error: 'Bad message id.',
     })
   })
 

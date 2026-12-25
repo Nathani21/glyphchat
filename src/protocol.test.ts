@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_ENVELOPE_LENGTH, REFUSAL_REASONS, parseServerMessage, reconnectDelay } from './protocol'
+import { MAX_ENVELOPE_LENGTH, MAX_HISTORY, REFUSAL_REASONS, parseServerMessage, reconnectDelay } from './protocol'
 
 const SENT_AT = '2026-12-05T12:00:00.000Z'
 const ENVELOPE = 'v1.AAECAwQFBgcICQoL.t51OmzV6TJItbx7QVdx4V86tX4nrzyEA'
@@ -12,7 +12,42 @@ describe('parseServerMessage', () => {
       id: 'm1',
       envelope: ENVELOPE,
       sentAt: new Date(SENT_AT),
+      mine: false,
     })
+  })
+
+  it('reads a live message sent from another tab of this browser', () => {
+    const raw = JSON.stringify({ type: 'message', id: 'm1', text: ENVELOPE, sentAt: SENT_AT, mine: true })
+    expect(parseServerMessage(raw)).toEqual({
+      type: 'message',
+      id: 'm1',
+      envelope: ENVELOPE,
+      sentAt: new Date(SENT_AT),
+      mine: true,
+    })
+  })
+
+  it('reads a failure to load saved messages', () => {
+    expect(parseServerMessage('{"type":"history-failed"}')).toEqual({ type: 'history-failed' })
+  })
+
+  it('reads saved messages, skipping broken ones', () => {
+    const good = { id: 'm1', text: ENVELOPE, sentAt: SENT_AT, mine: true }
+    const messages = [good, null, 'x', { ...good, id: 7 }, { ...good, sentAt: 'then' }, { ...good, id: 'm2', mine: 'yes' }]
+    expect(parseServerMessage(JSON.stringify({ type: 'history', messages }))).toEqual({
+      type: 'history',
+      messages: [
+        { id: 'm1', envelope: ENVELOPE, sentAt: new Date(SENT_AT), mine: true },
+        { id: 'm2', envelope: ENVELOPE, sentAt: new Date(SENT_AT), mine: false },
+      ],
+    })
+  })
+
+  it('reads at most the newest MAX_HISTORY saved messages', () => {
+    const messages = Array.from({ length: MAX_HISTORY + 1 }, (_, n) => ({ id: `m${n}`, text: ENVELOPE, sentAt: SENT_AT }))
+    const result = parseServerMessage(JSON.stringify({ type: 'history', messages }))
+    expect(result?.type === 'history' && result.messages.length).toBe(MAX_HISTORY)
+    expect(result?.type === 'history' && result.messages[0]?.id).toBe('m1')
   })
 
   it('reads a presence count', () => {
@@ -55,6 +90,7 @@ describe('parseServerMessage', () => {
       label: 'a message without an id',
       raw: JSON.stringify({ type: 'message', text: ENVELOPE, sentAt: SENT_AT }),
     },
+    { label: 'saved messages that are not a list', raw: '{"type":"history","messages":{}}' },
     { label: 'a negative presence count', raw: '{"type":"presence","count":-1}' },
     { label: 'a presence count that is a string', raw: '{"type":"presence","count":"2"}' },
     { label: 'an error without text', raw: '{"type":"error"}' },
