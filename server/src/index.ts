@@ -164,7 +164,8 @@ wss.on('connection', (socket, request) => {
     // list or arrives live. Some may do both; the app matches them by id.
     const messages = await access.history(roomId, joinRequest.seat)
     if (messages === null) send(socket, { type: 'history-failed' })
-    else if (messages.length > 0) send(socket, { type: 'history', messages })
+    // Sent even when empty, so the app knows where "before you opened the page" ends.
+    else send(socket, { type: 'history', messages })
   }
 
   const allow = createRateLimiter(RATE_LIMIT, RATE_WINDOW_MS)

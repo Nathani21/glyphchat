@@ -45,6 +45,10 @@ reviews:
     - path: "src/history.ts"
       instructions: >-
         Pure logic. Must not touch the DOM. Tested in src/history.test.ts.
+    - path: "src/unread.ts"
+      instructions: >-
+        Pure logic. Must not touch the DOM. Alerts must never include message
+        content. Tested in src/unread.test.ts.
     - path: "src/protocol.ts"
       instructions: >-
         Pure logic. Everything from the relay is untrusted. Chat messages arrive

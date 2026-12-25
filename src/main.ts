@@ -6,6 +6,7 @@ import { checkMessageText, isBigEmoji, prepareMessage, type Message } from './me
 import { EMOJI_GROUPS, insertEmoji } from './picker'
 import { parseServerMessage, reconnectDelay, type EncryptedMessage, type RefusalReason } from './protocol'
 import { TOKEN_PATTERN, inviteFromHash, inviteLink, keyFromHash, makeToken } from './room'
+import { alertText, pageTitle } from './unread'
 
 const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || 'ws://localhost:8080'
 
@@ -25,6 +26,7 @@ const error = getElement<HTMLParagraphElement>('error')
 const status = getElement<HTMLParagraphElement>('status')
 const share = getElement<HTMLButtonElement>('share')
 const end = getElement<HTMLButtonElement>('end')
+const alerts = getElement<HTMLButtonElement>('alerts')
 const picker = getElement<HTMLDivElement>('picker')
 const pickerToggle = getElement<HTMLButtonElement>('picker-toggle')
 const invitePanel = getElement<HTMLDivElement>('invite-panel')
@@ -162,6 +164,102 @@ function markFailed(item: HTMLLIElement): void {
   showError("That message wasn't sent: the connection dropped. Send it again.")
 }
 
+/* Unread count and alerts */
+
+const ALERTS_STORAGE_KEY = 'glyphchat-alerts'
+
+let unread = 0
+let alertsOn = false
+let lastAlert: Notification | null = null
+
+/** True when you're in another tab, window or app. */
+function isAway(): boolean {
+  return document.hidden || !document.hasFocus()
+}
+
+/** Shows a desktop notification. False if this browser can't do that from a page (Chrome on Android). */
+function showAlert(body: string): boolean {
+  try {
+    lastAlert?.close()
+    // The tag makes several tabs of one chat share a single alert.
+    const alert = new Notification('glyphchat', { body, tag: `glyphchat-${roomId}`, icon: '/favicon.svg' })
+    alert.addEventListener('click', () => {
+      window.focus()
+      alert.close()
+    })
+    lastAlert = alert
+    return true
+  } catch {
+    return false
+  }
+}
+
+function countUnread(added: number): void {
+  if (added === 0 || !isAway()) return
+  unread += added
+  document.title = pageTitle(unread)
+  if (alertsOn && Notification.permission === 'granted') showAlert(alertText(unread))
+}
+
+function markRead(): void {
+  if (unread === 0 || isAway()) return
+  unread = 0
+  document.title = pageTitle(0)
+  lastAlert?.close()
+  lastAlert = null
+}
+
+window.addEventListener('focus', markRead)
+document.addEventListener('visibilitychange', markRead)
+
+function setAlerts(on: boolean): void {
+  alertsOn = on
+  alerts.textContent = on ? 'Alerts on' : 'Alerts off'
+  alerts.setAttribute('aria-pressed', String(on))
+}
+
+function saveAlerts(on: boolean): void {
+  setAlerts(on)
+  try {
+    localStorage.setItem(ALERTS_STORAGE_KEY, on ? 'on' : 'off')
+  } catch {
+    // Storage blocked: the choice lasts until this tab closes.
+  }
+}
+
+function readAlerts(): boolean {
+  try {
+    return localStorage.getItem(ALERTS_STORAGE_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
+// Some browsers (Safari on iPhone) have no notifications for ordinary pages: no button then.
+if ('Notification' in window) {
+  alerts.hidden = false
+  setAlerts(readAlerts() && Notification.permission === 'granted')
+}
+
+alerts.addEventListener('click', async () => {
+  if (alertsOn) {
+    saveAlerts(false)
+    return
+  }
+  // Browsers only allow asking after a click, and only the person can undo a "Block".
+  if ((await Notification.requestPermission()) !== 'granted') {
+    showError("Alerts are blocked. Allow notifications for this site in your browser's settings.")
+    return
+  }
+  if (!showAlert('Alerts are on')) {
+    alerts.hidden = true
+    showError("This browser can't show alerts from a web page.")
+    return
+  }
+  clearError()
+  saveAlerts(true)
+})
+
 // Encrypting and decrypting are asynchronous. These queues keep messages in order:
 // incoming ones are shown in the order they arrived, outgoing ones leave in the order sent.
 let incoming: Promise<void> = Promise.resolve()
@@ -178,21 +276,25 @@ async function open({ id, envelope, sentAt }: EncryptedMessage): Promise<Message
 
 async function receive(encrypted: EncryptedMessage): Promise<void> {
   const message = await open(encrypted)
-  if (message && !shown.has(message.id)) addMessage(message, encrypted.mine)
+  if (!message || shown.has(message.id)) return
+  addMessage(message, encrypted.mine)
+  if (!encrypted.mine) countUnread(1)
 }
 
 /** Adds saved messages that aren't on screen yet, each in its place. */
-async function receiveHistory(saved: EncryptedMessage[]): Promise<void> {
+async function receiveHistory(saved: EncryptedMessage[], isNews: boolean): Promise<void> {
   const opened = await Promise.all(saved.map(async (entry) => ({ message: await open(entry), mine: entry.mine })))
   const before = [...list.querySelectorAll<HTMLLIElement>('.message')].map((item) => item.dataset.id ?? '')
   const ids: string[] = []
   let added = false
+  let missed = 0
   for (const { message, mine } of opened) {
     if (!message) continue
     ids.push(message.id)
     if (shown.has(message.id)) continue
     createMessage(message, mine)
     added = true
+    if (!mine) missed += 1
   }
   if (!added) return
   const order = mergeOrder(before, ids, shownAtJoin)
@@ -203,12 +305,15 @@ async function receiveHistory(saved: EncryptedMessage[]): Promise<void> {
   })
   empty.hidden = true
   list.lastElementChild?.scrollIntoView({ block: 'end' })
+  if (isNews) countUnread(missed)
 }
 
 let socket: WebSocket | null = null
 let joined = false
 // How many messages were on screen when this connection joined; later ones are newer than any saved before.
 let shownAtJoin = 0
+// Set by the first saved messages to arrive: those are the past, and only later ones are news.
+let historyLoaded = false
 // Set when the relay turns us away for good (used invite, ended chat, …): no more reconnecting.
 let stopped = false
 let attempt = 0
@@ -232,7 +337,9 @@ function connect(): void {
     if (message.type === 'message') {
       incoming = incoming.then(() => receive(message))
     } else if (message.type === 'history') {
-      incoming = incoming.then(() => receiveHistory(message.messages))
+      const isNews = historyLoaded
+      historyLoaded = true
+      incoming = incoming.then(() => receiveHistory(message.messages, isNews))
     } else if (message.type === 'history-failed') {
       // Unlike 'error', this isn't about an invite or ending the chat, so those carry on.
       showError("Earlier messages couldn't be loaded. Refresh to try again.")
@@ -257,6 +364,7 @@ function connect(): void {
       invitePanel.hidden = true
       resetEnd()
       end.hidden = true
+      alerts.hidden = true
     } else if (message.type === 'presence') {
       setStatus(message.count === 1 ? 'Signal · only you' : `Signal · ${message.count} connected`, 'online')
     } else {
