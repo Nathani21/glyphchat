@@ -54,6 +54,10 @@ reviews:
         Pure logic. Everything from the relay is untrusted. Chat messages arrive
         encrypted; main.ts must decrypt them and pass checkMessageText before
         showing them.
+    - path: "vercel.json"
+      instructions: >-
+        Security headers. Keep the CSP strict: no 'unsafe-inline', no
+        'unsafe-eval', no wildcards. connect-src must match VITE_RELAY_URL.
     - path: "server/src/rooms.ts"
       instructions: >-
         Pure logic. Must not import ws or node:http. Every export needs a doc
