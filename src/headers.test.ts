@@ -33,9 +33,26 @@ describe('security headers', () => {
   })
 })
 
+/** True if the HTML has an inline script, style or event handler. HTML allows spaces around the "=". */
+function hasInline(html: string): boolean {
+  return /<script(?![^>]*\ssrc\s*=)/i.test(html) || /<style|\sstyle\s*=|\son[a-z]+\s*=/i.test(html)
+}
+
 describe('index.html', () => {
-  it('has no inline scripts, styles or handlers, which the policy would block', () => {
-    expect(page).not.toMatch(/<script(?![^>]*\ssrc=)/i)
-    expect(page).not.toMatch(/<style|\sstyle=|\son[a-z]+=/i)
+  it('has nothing inline, because the policy would block it', () => {
+    expect(hasInline(page)).toBe(false)
+  })
+
+  it.each([
+    { html: '<script>go()</script>' },
+    { html: '<style>p { color: red }</style>' },
+    { html: '<p style = "color: red">' },
+    { html: '<button onclick = "go()">' },
+  ])('would notice $html', ({ html }) => {
+    expect(hasInline(html)).toBe(true)
+  })
+
+  it('accepts a script loaded from a file', () => {
+    expect(hasInline('<script type="module" src = "/app.js"></script>')).toBe(false)
   })
 })
