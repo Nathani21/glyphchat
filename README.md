@@ -19,7 +19,7 @@ To try it on your own: open the link, click **New invite**, and open the invite 
 - **Emoji only:** up to 30 per message, with a built-in picker. Letters, numbers and punctuation are refused.
 - **Encrypted in the browser:** the server that passes messages along can't read them.
 - **One-person invites:** each invite link works once. Up to 10 connections per chat.
-- **History:** the last 100 messages are kept, encrypted, so closing the tab doesn't lose them.
+- **History:** the last 100 saved messages are kept, encrypted, so you can normally close the tab and find them again.
 - **Endings:** anyone in a chat can end it for everyone, which deletes its messages. A chat also ends after 7 days without messages.
 - **Unread count and desktop alerts** while the page is open. Alerts never show the message.
 
@@ -47,7 +47,7 @@ flowchart LR
 
 - **Encryption:** AES-256-GCM through the browser's own Web Crypto, with a fresh random IV for every message. The chat id is a hash of the key, so the relay can route messages without knowing it.
 - **Invites and seats:** an invite is a one-time token. Using it swaps it for a "seat" saved in that browser, in one atomic Redis step, so two people can't share an invite and a dropped connection doesn't waste one. Only hashes of tokens are stored.
-- **History:** each message is saved in the same step that checks the chat is still open, then relayed.
+- **History:** each message is saved in the same step that checks the chat is still open, then relayed. If storage doesn't answer, the message is still delivered to everyone connected, but it may be missing from the history.
 - **Untrusted input:** both sides check everything they receive. Decrypted messages must pass the same emoji rules as ones you type.
 - **Security headers:** a strict Content-Security-Policy lets the page run only its own scripts and connect only to the relay.
 
