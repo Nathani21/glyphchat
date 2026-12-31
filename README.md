@@ -102,7 +102,6 @@ GitHub Actions runs them, with type checks and a build, on every pull request.
 
 ## Roadmap
 
-- Alerts on phones when the site is closed (web push)
 - Forward secrecy
 
 ## Credits
