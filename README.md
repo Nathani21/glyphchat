@@ -90,7 +90,7 @@ None are needed locally.
 
 ## Tests
 
-286 tests: 180 for the app and 106 for the relay.
+320 tests: 214 for the app and 106 for the relay.
 
 ```sh
 npm test
