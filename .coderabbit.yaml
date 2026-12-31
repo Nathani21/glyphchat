@@ -34,6 +34,12 @@ reviews:
         Every message needs a fresh random 12-byte IV. Decryption must never
         throw on bad input; it returns { ok: false }. Keys stay in the URL
         fragment. Flag any logging of keys or plaintext.
+    - path: "src/keychain.ts"
+      instructions: >-
+        Security-critical, pure module. Daily keys made with HKDF-SHA-256, forwards
+        only. Must never offer a way to an earlier day's key, never throw on bad
+        input when decrypting, and never read the clock itself (today is passed in).
+        Not used by the app yet: sealed invites and the switch follow in later PRs.
     - path: "src/picker.ts"
       instructions: >-
         Pure logic and data. Every picker emoji must pass isEmojiOnly and count

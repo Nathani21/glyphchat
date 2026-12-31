@@ -14,7 +14,7 @@ const VERSION = 'v1'
 export const ROOM_ID_LENGTH = 20
 
 /** Bound into every message, so a v1 message can't be passed off as some other format. */
-const ADDITIONAL_DATA = new TextEncoder().encode('glyphchat:v1')
+const MESSAGE_LABEL = 'glyphchat:v1'
 const ROOM_LABEL = new TextEncoder().encode('glyphchat-room:')
 
 export type DecryptResult = { ok: true; text: string } | { ok: false; error: string }
@@ -79,17 +79,40 @@ export async function deriveRoomId(bytes: Uint8Array<ArrayBuffer>): Promise<stri
   return Array.from(digest.slice(0, ROOM_ID_LENGTH / 2), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** Encrypts one message as "v1.<iv>.<ciphertext>", with a fresh random IV every time. */
-export async function encryptText(key: CryptoKey, text: string): Promise<string> {
+/**
+ * Encrypts text as "<iv>.<ciphertext>", with a fresh random IV every time.
+ * `label` isn't secret or sent, but opening fails unless it's exactly the same.
+ */
+export async function seal(key: CryptoKey, label: string, text: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
+  const additionalData = new TextEncoder().encode(label)
   const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, additionalData: ADDITIONAL_DATA },
-      key,
-      new TextEncoder().encode(text),
-    ),
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, new TextEncoder().encode(text)),
   )
-  return `${VERSION}.${toBase64Url(iv)}.${toBase64Url(ciphertext)}`
+  return `${toBase64Url(iv)}.${toBase64Url(ciphertext)}`
+}
+
+/** Opens what seal() made. Never throws: bad input, a wrong key or label, or tampering give { ok: false }. */
+export async function open(key: CryptoKey, label: string, sealed: string): Promise<DecryptResult> {
+  const parts = sealed.split('.')
+  const iv = fromBase64Url(parts[0])
+  const ciphertext = parts.length === 2 ? fromBase64Url(parts[1]) : null
+  if (!iv || iv.length !== IV_BYTES || !ciphertext || ciphertext.length < TAG_BYTES) {
+    return { ok: false, error: 'Damaged message.' }
+  }
+  try {
+    const additionalData = new TextEncoder().encode(label)
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData }, key, ciphertext)
+    // ignoreBOM keeps a leading U+FEFF, so the text comes back exactly as it was sent.
+    return { ok: true, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain) }
+  } catch {
+    return { ok: false, error: 'Could not decrypt (wrong key or tampered message).' }
+  }
+}
+
+/** Encrypts one message as "v1.<iv>.<ciphertext>". */
+export async function encryptText(key: CryptoKey, text: string): Promise<string> {
+  return `${VERSION}.${await seal(key, MESSAGE_LABEL, text)}`
 }
 
 /** Decrypts one message. Never throws: bad input, a wrong key or tampering give { ok: false }. */
@@ -98,16 +121,5 @@ export async function decryptText(key: CryptoKey, envelope: string): Promise<Dec
   if (parts.length !== 3 || parts[0] !== VERSION) {
     return { ok: false, error: 'Unknown message format.' }
   }
-  const iv = fromBase64Url(parts[1])
-  const ciphertext = fromBase64Url(parts[2])
-  if (!iv || iv.length !== IV_BYTES || !ciphertext || ciphertext.length < TAG_BYTES) {
-    return { ok: false, error: 'Damaged message.' }
-  }
-  try {
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: ADDITIONAL_DATA }, key, ciphertext)
-    // ignoreBOM keeps a leading U+FEFF, so the text comes back exactly as it was sent.
-    return { ok: true, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain) }
-  } catch {
-    return { ok: false, error: 'Could not decrypt (wrong key or tampered message).' }
-  }
+  return open(key, MESSAGE_LABEL, `${parts[1]}.${parts[2]}`)
 }
