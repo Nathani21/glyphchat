@@ -99,6 +99,19 @@ describe('encryptMessage and decryptMessage', () => {
     expect(await decryptMessage(pythonKey(), ROOM, TODAY + 3, PYTHON_ENVELOPE)).toEqual(opened('😀🎉'))
   })
 
+  it.each([
+    { label: 'nothing', text: '' },
+    { label: 'spaces and line breaks around the text', text: '  😀\n ' },
+    { label: 'a skin tone', text: '\u{1F44B}\u{1F3FE}' },
+    { label: 'a flag', text: '\u{1F1F3}\u{1F1EC}' },
+    { label: 'a family joined from several emoji', text: '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}' },
+    { label: 'a keycap', text: '1\uFE0F\u20E3' },
+    { label: 'letters mixed with emoji', text: 'hi 👋 there' },
+  ])('gives back exactly what was sent: $label', async ({ text }) => {
+    const held = newDayKey(TODAY)
+    expect(await decryptMessage(held, ROOM, TODAY, await encryptMessage(held, ROOM, TODAY, text))).toEqual(opened(text))
+  })
+
   it('lets two people who hold different days read each other', async () => {
     const ada = newDayKey(TODAY)
     const tobi = await moveTo(ada, TODAY + 2)
